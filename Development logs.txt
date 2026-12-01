@@ -1,0 +1,272 @@
+CivicCareID PH - Development Logs
+=================================
+Last updated: 2026-12-01
+
+Contents
+  1. Decisions and questions for the team
+  2. Change log (what has been done)
+  3. Open issues found
+  4. What's left (next steps in order)
+
+Related files: IMPLEMENTATION_CHECKLIST.txt (feature status), DEVELOPMENT.md (how to run and deploy),
+docs/database-schema.png (database diagram), CivicCareID_Development-Plan.docx (full plan),
+README.md (condensed plan).
+
+
+======================================================================
+1. DECISIONS AND QUESTIONS FOR THE TEAM
+======================================================================
+Status legend: [OPEN] needs an answer   [DECIDED] answered (kept for the record)
+
+D1. PWD IDs: build now or later?                                         [DECIDED 2026-11-24]
+    Built now. One CITIZEN role and one "citizens" profile cover both groups; registrations.record_type
+    says SC or PWD, and a person can hold one open SC and one open PWD registration at the same time.
+    PWD registrations must carry a disability classification (10 values, same as the form). It is
+    shown only to the registrant and LGU staff, hidden from GOV_ADMIN, and never put on-chain.
+
+D2. Group number: "Group 019" or "Group 05"?                              [OPEN]
+    The website footer and migration 004's author say group019; migrations 001-003 and the plan
+    say group05. Fix whichever is wrong.
+
+D3. Establishment "Verify ID" screen                                      [OPEN]  blocks step 4
+    - The (sample) screen still shows the person's name ("Juan Dela Cruz").
+    - The plan's main privacy rule: verification returns only {eligible, type, status, validUntil},
+      never name, birthdate, address or disability.
+    - Proposal: verify by scanning the QR code (camera) or pasting its token, and show eligibility
+      only. A manual card-number lookup, if kept, must also hide personal details and be rate limited.
+
+D4. Database schema: who owns it and how is it changed?                   [DECIDED, with a rule to keep]
+    - Schema lives in Liquibase migrations (backend/src/main/resources/db/changelog). Current tables:
+      users, citizens, registrations, id_cards, chain_outbox, audit_log (see docs/database-schema.png).
+    - PWD support was added by editing migration 002 in place (2026-11-23). That was fine because no
+      database held real data, but any database created from the old 002 must be reset
+      (local: docker compose down -v).
+    - RULE FROM NOW ON: never edit a migration that has already run anywhere; add a new file
+      (005, 006, ...). Otherwise Liquibase refuses to start against existing databases (checksum error).
+
+D5. Branching and pull request rules                                       [OPEN]  proposal below
+    - The plan says simplified GitFlow: main, develop, feature/<id>-<name>, hotfix/<name>.
+      No direct commits to main or develop; every PR needs one approval and a green build;
+      a broken develop build is fixed or reverted the same day.
+    - Today all changes go straight to main through GitHub's web upload, with no PR or review.
+      CI exists (GitHub Actions) but nothing forces it to pass before merging.
+    - PROPOSAL (2026-12-01), see D13 for how it ties into CI/CD:
+        * Create develop from main. Feature branches merge into develop; develop merges into main
+          at the end of each sprint with a version tag (v0.1.0, v0.2.0, ...).
+        * Turn on branch protection for main and develop: require a PR, 1 approval, passing CI.
+        * Web uploads still work: on GitHub's upload page pick "Create a new branch for this commit
+          and start a pull request" instead of committing to main.
+    - Still to decide: who approves PRs (any other member, or a fixed reviewer per area)?
+    - frontend/src/App.jsx is one 1,300+ line file: agree who edits which screens to avoid conflicts.
+    - Retire the old Backend branch (SeniorChain-named code, superseded by main) once agreed.
+
+D6. Deployment: one Render service for site + API                          [DECIDED]
+    The React site is built into the backend's Docker image and served from the same URL.
+    Con: when the free Render instance sleeps (15 min idle), the site itself takes about a minute
+    to load. Warm it up before demos.
+
+D7. Database host                                                           [DECIDED 2026-11-23]
+    Neon (direct connection, sslmode=require), not Supabase: Supabase's pooler closed TLS connections
+    from Render's free instances, so the backend could not start. Neon's free database also sleeps
+    when idle. Row-level security is enabled on every table (migration 004) to block any public
+    data API; the backend connects as the owner and is unaffected.
+
+D8. Registration form fields and supporting documents                    [PARTLY DECIDED]
+    - Done: the form now asks for email, password, full name, birth date, address, contact number,
+      government ID number, LGU, type (SC/PWD) and disability classification.
+    - Open b) LGU list: the form has one demo option (QC-OSCA). Which LGUs should be selectable?
+    - Open c) Which government ID does govIdNumber mean (PhilSys, other)? Only test numbers are used.
+    - Open d) Uploading supporting documents (homepage mentions them): in scope for the MVP?
+
+D9. Blockchain: smart contract (Option B) or hash-chained table (Option A)?   [OPEN]  by Sprint 3
+    - Plan default: Solidity contract on a local Hardhat node / Sepolia testnet (Option B).
+    - Fallback: append-only hash-chained table in Postgres (Option A). Only one class changes.
+    - Who will learn Hardhat/Solidity? Decide before the blockchain step.
+
+D10. Demo accounts on the live site                                        [OPEN]
+    render.yaml sets DEMO_DATA_ENABLED=false. For presentations, enable it with a strong DEMO_PASSWORD
+    so the panel can log in to each role (synthetic data only). Seeded accounts are listed in
+    DEVELOPMENT.md (approved/pending SC and PWD citizens, LGU staff, establishment, admin).
+
+D11. Smaller questions                                                     [OPEN]
+    - The login page has a role picker, but the role really comes from the account. Keep it as a
+      visual guide, or remove it?
+    - The plan's title still reads "Blockchain-Based Senior Citizen ID Record System". Update the
+      plan wording to CivicCareID's SC + PWD scope.
+
+D12. PWD / ID data not yet in the schema                                   [OPEN]
+    These were proposed for PWDs but are not on main. If wanted, add them in a NEW migration 005.
+    a) Emergency contact (name, relation, number). Printed on both SC and PWD IDs, so it would go on
+       citizens; the app could require it for PWD only.
+    b) Valid from: id_cards has issued_at (timestamp) and valid_until (date). Is an explicit
+       valid_from date needed (e.g. for renewals that start later)?
+    c) One disability per PWD registration (like the card), or several?
+    d) The classification values are checked only in Java. Add a database CHECK on the 10 values?
+    e) PWD applicants can be minors. One login = one person today, so a parent cannot register a
+       child under the parent's account. Child gets own account, or add a guardian?
+    f) Optional extras from the national PWD form (disability cause, certifying physician, blood
+       type). Left out on purpose unless the LGU needs them (data minimization).
+
+D13. CI/CD showcase: build QR + verification as the example feature branch  [PROPOSED 2026-12-01]
+    Idea: use the QR/verification feature (step 5 below) as the first feature that goes through
+    the full pipeline from the plan (Section 12), so the panel can see CI/CD working end to end.
+    It fits well: it is self-contained, touches backend + frontend + a new migration, and has
+    clear tests.
+
+    What CI/CD means here
+      - CI (continuous integration): every push and PR is built and tested automatically by
+        GitHub Actions. A red check means "do not merge".
+      - CD (continuous deployment): when a PR is merged into develop, the pipeline deploys it to
+        the Render staging site automatically (no manual deploy).
+      - Branch protection makes it binding: without it, anyone can still merge a red PR.
+
+    The plan's pipeline (5 phases, run in order)
+      1 Setup ......... checkout, Java 21, Node, caches
+      2 Code quality .. Spotless/Checkstyle, ESLint, npm audit / dependency check
+                        (Slither only once the smart contract exists)
+      3 Build ......... ./gradlew build -x test, frontend build, upload build artifacts
+                        (hardhat compile only once the contract exists)
+      4 Test .......... JUnit + Mockito + Testcontainers, JaCoCo coverage posted on the PR
+      5 Deploy ........ call the Render deploy hook (GitHub secret); Sepolia only if contract
+                        files changed; tagged release build on v* tags
+
+    Which phases run when (per the plan)
+      push to feature/* or bugfix/* ........ phases 1-2 + unit tests (fast feedback)
+      PR into develop ...................... phases 1-4 (everything except deploy)
+      push to develop (i.e. after a merge) . phases 1-5, deploys to staging
+      tag v* on main ....................... phases 1-5, release build
+
+    Today vs the plan
+      - Done: phase 1, backend tests, frontend build (ci.yml, runs on push to main + any PR).
+      - Missing: develop branch, branch protection, per-event triggers, phase 2 (quality),
+        build artifacts, JaCoCo, phase 5 (deploy). Render is not live yet, so CD has no target.
+
+    Proposed order
+      Step 0 - repo owner (gabe-0017), about 30 minutes:
+        [ ] Create develop from main
+        [ ] Branch protection on main and develop: require PR, 1 approval, passing CI checks
+        [ ] Create the Render service (step 2), turn OFF Render's own auto-deploy, copy its
+            Deploy Hook URL into a GitHub Actions secret named RENDER_DEPLOY_HOOK
+        [ ] Optional: GitHub Projects board + an issue "QR and verification" (gives the <id>)
+      PR 1 - ci/five-phase-pipeline -> develop:
+        Rewrite ci.yml into the 5 phases with the triggers above; add Spotless, ESLint, npm audit,
+        JaCoCo and the deploy job. First-time formatting/lint fixes on existing code happen here,
+        so they don't clutter the feature PR. If Render isn't live yet, ship phases 1-4 first.
+      PR 2 - feature/<id>-qr-verification -> develop (the showcase):
+        Backend: signed QR token, POST /verify (eligibility only), verification log (migration
+        005), rate limiting, tests. Frontend: real QR on the digital ID, Verify screen without a
+        name (settles D3).
+      Demo script: push -> quick checks run; open PR -> full suite + coverage comment; teammate
+        reviews and approves; merge -> automatic deploy to Render; scan the QR on the live site.
+        Optional: push a deliberately failing test first to show the PR turning red, then fix it.
+      End of sprint: PR develop -> main, tag v0.1.0 (release build).
+
+    To agree as a team
+      - Everyone switches from direct-to-main uploads to branches + PRs (D5).
+      - Who reviews / approves PRs.
+      - Render must be live before phase 5 can deploy (step 2).
+
+
+======================================================================
+2. CHANGE LOG
+======================================================================
+
+2026-11-10 to 11 - Backend first batch (built as "SeniorChain PH", branch: Backend)
+  - Spring Boot 4.1.2 / Java 21 backend, Liquibase migrations, Docker, local Postgres.
+  - Login (JWT), sign-up, role checks, synthetic demo accounts.
+  - Registration with age check and HMAC duplicate detection; LGU queue, approve, reject, revoke;
+    ID card issued on approval; audit log; blockchain outbox rows (PENDING). 35 tests.
+
+Frontend team (main, before 2026-11-23)
+  - Renamed the project to CivicCareID PH (package ph.civiccare); React + Vite frontend with login.
+  - One Docker image serves site + API; render.yaml for a single Render service. 37 tests.
+
+2026-11-23 - Merge review and repo cleanup
+  - main confirmed as the source of truth (same backend as the Backend branch, plus frontend work).
+  - Stale SeniorChain files removed. Cleanup files prepared on branch repo-cleanup (.gitignore,
+    .dockerignore, .env.example, .editorconfig, backend/.gitignore, backend/.gitattributes,
+    Node 24 in Dockerfile). These were then added to main directly (2026-11-23), so the
+    repo-cleanup branch is no longer needed.
+
+2026-11-23 to 24 - PWD support, Neon, CI (main)
+  - senior_citizens -> citizens; role SENIOR_CITIZEN -> CITIZEN.
+  - registrations.disability_classification + CHECK (PWD must have one, SC must not) + unique index
+    (one open registration per citizen per type). Edited into migration 002 (see D4).
+  - A later registration must use the same government ID as the first (same person).
+  - GET /me/registrations (all of a citizen's IDs); classification hidden from GOV_ADMIN.
+  - Migration 004: row-level security on all tables.
+  - Staging database switched from Supabase to Neon (D7).
+  - GitHub Actions CI: backend tests + frontend build on every push to main and every PR.
+
+2026-11-25 to 26 - Connected frontend (main)
+  - Registration form wired: sign up -> log in -> submit SC or PWD application.
+  - Citizen dashboard shows real registrations, status and the digital ID once approved.
+  - LGU queue is live: status counts, filters, review dialog, approve / reject / revoke.
+  - Demo seeder: approved and pending SC and PWD citizens. HEAD requests allowed for the site.
+
+2026-11-25 - Draft PWD schema (not used)
+  - A separate draft (persons + pwd_details tables, migration 004-persons-and-pwd) was written
+    locally but superseded by main's design. It remains only in local commit ba8daf1 on the
+    repo-cleanup branch and can be deleted with that branch.
+
+2026-12-01 - Project status refresh (branch docs/project-status)
+  - docs/database-schema.png redrawn from main's schema.
+  - This file and IMPLEMENTATION_CHECKLIST.txt brought up to date with main.
+  - Verified: 45 backend tests pass on main.
+  - CI/CD plan drafted: QR + verification proposed as the showcase feature branch for the full
+    5-phase pipeline (D13); branching proposal added to D5.
+
+
+======================================================================
+3. OPEN ISSUES FOUND
+======================================================================
+  - Verify ID screen shows a person's name (breaks the privacy rule) -> D3.
+  - Footer group number does not match the plan -> D2.
+  - Digital ID shows a QR icon placeholder, not a real QR code -> step 4.
+  - Establishment (verify, discounts) and government screens still show sample data -> steps 4, 7.
+  - Not yet deployed on Render, so there is no live link -> step 2.
+  - Changes go straight to main without PRs or review -> D5.
+  - CI covers only part of the plan's pipeline (no quality checks, coverage or deploy; no develop
+    trigger) -> D13, step 4.
+  - frontend/.gitignore has leading spaces again (harmless: the root .gitignore covers
+    node_modules/ and dist/).
+  - Old branches: repo-cleanup (local + origin) and Backend can be deleted once agreed.
+
+
+======================================================================
+4. WHAT'S LEFT (next steps in order)
+======================================================================
+  Step 1  Repo housekeeping ............................................ in progress
+          Merge this docs PR; delete repo-cleanup (local + origin); retire Backend (D5).
+
+  Step 2  Go live on Render + Neon
+          Smoke-test the production Docker image locally, then create the Render service from
+          render.yaml with the Neon connection and secrets (needs the account owner). Enable demo
+          data with a strong password for presentations (D10).
+
+  Step 3  Registration + LGU approval in the UI ......................... DONE (2026-11-26)
+
+  Step 4  CI/CD pipeline (see D13)
+          Step 0 by the repo owner: develop branch, branch protection, RENDER_DEPLOY_HOOK secret.
+          Then PR 1 (ci/five-phase-pipeline -> develop): 5 phases with per-event triggers,
+          Spotless, ESLint, npm audit, JaCoCo on PRs, deploy job. Depends on D5; the deploy job
+          needs step 2.
+
+  Step 5  QR and verification (backend + frontend) - the CI/CD showcase branch (D13)
+          Branch feature/<id>-qr-verification -> PR into develop. Signed QR token per approved
+          ID, POST /verify (eligibility only), verification log (migration 005), rate limiting on
+          login and verify, cache cleared on revoke; then a real QR on the digital ID and a
+          working Verify screen. Merge deploys to staging automatically. Depends on D3.
+
+  Step 6  Blockchain
+          Smart contract + Hardhat tests + Slither, the job that sends outbox rows to the chain,
+          Sepolia deployment and Etherscan link, nightly consistency check. Adds the contract
+          jobs to CI (hardhat compile/test, Slither, Sepolia deploy). Depends on D9.
+
+  Step 7  Discounts, tax relief claims, government dashboard and stats endpoint.
+
+  Release At the end of each sprint: PR develop -> main, tag v0.x.0 (release build).
+
+  Anytime Admin endpoint to create LGU / establishment accounts; daily expiry job (EXPIRED).
+
+  Later   Amend, optional column encryption, k6 load test, D12 schema extras if wanted.

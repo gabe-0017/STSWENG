@@ -1,6 +1,6 @@
 CivicCareID PH - Implementation Checklist
 Based on CivicCareID_Development-Plan.docx and the MVP order of work
-Last updated: 2026-11-11
+Last updated: 2026-12-01
 
 [x] = done   [~] = partly done   [ ] = not started
 
@@ -12,12 +12,14 @@ Last updated: 2026-11-11
 [x] docker-compose.yml with local Postgres
 [x] Liquibase migrations (users, citizens, registrations, id_cards, chain_outbox, audit_log)
 [x] Spring profiles: dev, staging, test
-[x] .gitignore, .env.example, .editorconfig
+[x] .gitignore, .dockerignore, .env.example, .editorconfig, backend/.gitattributes
 [x] Dockerfile (multi-stage; originally tested with staging profile)
-[ ] Root Dockerfile builds frontend + backend into one image (rewritten for the single-service setup, not yet built on Render)
+[~] Root Dockerfile builds frontend + backend into one image (built locally; not yet built on Render)
 [x] DEVELOPMENT.md (how to run, demo accounts, endpoints)
-[ ] Git repository + GitFlow branches (main, develop)
-[ ] GitHub Projects board
+[x] Database diagram (docs/database-schema.png)
+[x] Row-level security on all tables (migration 004)
+[~] Git repository on GitHub (main); develop branch + PR/review rules not set up yet (see 7b)
+[ ] GitHub Projects board (issue ids used in branch names: feature/<id>-<name>)
 [ ] Hardhat node in docker-compose (comes with the contract)
 
 
@@ -61,8 +63,21 @@ Last updated: 2026-11-11
 [ ] Daily expiry job (EXPIRED status)
 
 
-5. ID CARD AND VERIFICATION (MVP step 4)
-----------------------------------------
+4b. FRONTEND CONNECTED TO THE API
+---------------------------------
+[x] Login (JWT kept in sessionStorage, auto logout on expiry)
+[x] Registration form: sign up -> log in -> submit SC or PWD application
+[x] Citizen dashboard: own registrations, status, digital ID once approved
+[x] LGU queue: status counts, filters, review dialog, approve / reject / revoke
+[ ] Real QR code on the digital ID (placeholder icon today)
+[ ] Establishment Verify screen (sample data; still shows a name)
+[ ] Establishment discount logging (sample data)
+[ ] Government dashboard (sample data)
+
+
+5. ID CARD AND VERIFICATION (MVP step 4) - CI/CD showcase branch (see 7b)
+------------------------------------------------------------------------
+[ ] Built on feature/<id>-qr-verification and merged into develop through a reviewed PR
 [ ] GET /me/id-card with signed QR token
 [ ] POST /verify returning only {eligible, type, status, validUntil}
 [ ] Verification log
@@ -83,17 +98,44 @@ Last updated: 2026-11-11
 [ ] Nightly consistency check (Postgres vs chain)
 
 
-7. TESTING AND CI
------------------
+7. TESTING
+----------
 [x] Domain unit tests (status rules, BirthDate, GovIdNumber, IdHmac)
 [x] Mockito tests (RegistrationService calls ledger and audit correctly)
 [x] HMAC test against an independently computed value
 [x] Testcontainers integration test of the full registration flow
-[x] All 35 tests passing
-[ ] GitHub Actions workflow (5 phases)
-[ ] JaCoCo coverage
-[ ] Spotless / Checkstyle
+[x] Tests that the frontend files load without login (GET and HEAD)
+[x] All 45 tests passing
 [ ] k6 load test
+
+
+7b. CI/CD PIPELINE (plan Section 12; details in Development logs.txt, D13)
+--------------------------------------------------------------------------
+Branching and rules (repo owner)
+[ ] develop branch created from main
+[ ] Branch protection on main and develop: PR required, 1 approval, CI must pass
+[ ] RENDER_DEPLOY_HOOK saved as a GitHub Actions secret (Render auto-deploy turned off)
+[ ] Team uses branches + PRs instead of direct uploads to main
+
+Triggers
+[~] ci.yml exists: runs on push to main and on every PR
+[ ] push to feature/* or bugfix/* -> phases 1-2 + unit tests
+[ ] PR into develop -> phases 1-4
+[ ] push to develop (after merge) -> phases 1-5, deploy to staging
+[ ] tag v* on main -> phases 1-5, release build
+
+Phases
+[x] 1 Setup: checkout, Java 21 (Temurin), Node 24, Gradle and npm caches
+[ ] 2 Code quality: Spotless / Checkstyle, ESLint, npm audit / OWASP dependency check
+[~] 3 Build: frontend build runs; ./gradlew build -x test and artifact upload not yet
+[~] 4 Test: backend tests run; JaCoCo coverage report posted on the PR not yet
+[ ] 5 Deploy: Render deploy hook on develop (needs Render live, section 2)
+[ ] Contract jobs once the contract exists: hardhat compile/test, Slither, Sepolia deploy (section 6)
+
+Showcase
+[ ] PR 1: ci/five-phase-pipeline -> develop
+[ ] PR 2: feature/<id>-qr-verification -> develop, CI green, reviewed, auto-deployed, smoke-tested
+[ ] First sprint release: PR develop -> main, tag v0.1.0
 
 
 8. LATER (outside the MVP)
@@ -101,5 +143,4 @@ Last updated: 2026-11-11
 [ ] Discount logging (Idempotency-Key)
 [ ] Tax relief claims
 [ ] Government claim review / validation
-[ ] PWD IDs
 [ ] Optional column encryption for personal data
