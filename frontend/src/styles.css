@@ -2278,7 +2278,7 @@ th { background: #eaf5ee; color: #26402f; font-size: 14px; }
   background: linear-gradient(135deg, #e3f3e9 0%, #eef7f1 45%, #e2eefb 100%);
   z-index: -1;
 }
-html, body { overflow-x: hidden; }
+html, body { overflow-x: clip; } /* clip (not hidden) so the sticky navbar keeps working */
 .hero-description { font-size: 20px; color: #2f4a3b; line-height: 1.6; }
 .hero-trust { font-size: 16px; color: #2f4a3b; }
 .step-card h3, .step-card b, .portal-card b { font-size: 22px; }
@@ -2330,3 +2330,89 @@ td b { color: #12301f; }
 .text-size button span { font-size: 15px; margin-left: 1px; }
 .text-size button:hover:not(:disabled) { background: var(--c-green); color: #fff; }
 .text-size button:disabled { color: #9db8a8; cursor: default; }
+
+/* ===== Phones: no sideways scroll when text is enlarged; tables become cards ===== */
+body { min-width: 0; }
+img, svg, video { max-width: 100%; }
+.app-shell, main { overflow-x: clip; }
+
+@media (max-width: 760px) {
+  .text-size { right: 10px; bottom: 10px; }
+  .table-wrap { overflow-x: visible; }
+  .table-wrap table, .table-wrap tbody, .table-wrap tr, .table-wrap td { display: block; width: 100%; }
+  .table-wrap thead { display: none; }
+  .table-wrap tr {
+    border: 1px solid #cfe0d4;
+    border-left: 5px solid var(--c-green);
+    border-radius: 10px;
+    padding: 10px 14px;
+    margin-bottom: 12px;
+    background: #fff;
+  }
+  .table-wrap td { border: 0; padding: 4px 0; font-size: 17px; }
+  .table-wrap td:last-child { padding-top: 10px; }
+  .table-wrap td:last-child .table-action { width: 100%; }
+}
+
+/* ===== Phone polish, round 2 ===== */
+.portal-card, .step-card, .metric-card, .content-card { min-width: 0; }
+
+@media (max-width: 620px) {
+  /* Homepage: one card per row so nothing is cut off or cramped */
+  .steps-grid, .portal-grid { grid-template-columns: 1fr; gap: 16px; }
+  .step-card, .portal-card { padding: 22px; }
+  .step-card h3, .step-card b, .portal-card b { font-size: 22px; }
+  .hero h1 { font-size: 42px; line-height: 1.1; }
+  .hero-description { font-size: 18px; }
+  .stats-strip { grid-template-columns: 1fr 1fr; row-gap: 20px; }
+  .cta { padding: 34px 22px; }
+  .cta-actions { flex-direction: column; }
+  .cta-actions .button { width: 100%; justify-content: center; }
+  .hero-actions { flex-direction: column; align-items: stretch; }
+  .hero-actions .button { width: 100%; justify-content: center; }
+  .footer { padding-bottom: 96px; } /* keeps footer text clear of the A-/A+ button */
+
+  /* Dashboard: bring back who is signed in + Log out (they were hidden on phones) */
+  .sidebar-bottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid #c9e3d3;
+  }
+  .sidebar-bottom .profile-mini { border: 0; padding: 0; margin: 0; min-width: 0; }
+  .sidebar-bottom .profile-mini b { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 160px; }
+  .sidebar-bottom .profile-mini small { font-size: 13px; }
+  .sidebar-bottom .side-link { width: auto; flex-shrink: 0; border: 1.5px solid #b6d4c2; background: #fff; border-radius: 10px; padding: 10px 14px; font-size: 16px; }
+
+  /* Dashboard: tabs scroll sideways instead of wrapping oddly; roomier content */
+  .sidebar { overflow-x: auto; }
+  .dashboard-main { padding: 22px 16px 96px; }
+  .metric-grid { grid-template-columns: 1fr 1fr; gap: 12px; }
+  .metric-card { padding: 16px; }
+  .metric-card > strong, .metric-card strong { font-size: 34px; }
+  .metric-top { font-size: 15px; }
+  .dash-top h1 { font-size: 30px; }
+  .content-card { padding: 20px 18px; }
+  .card-heading { flex-wrap: wrap; gap: 10px; }
+  .oversight-row { gap: 14px; }
+  .modal { padding: 20px 18px; }
+  .modal-backdrop { align-items: flex-end; padding: 0; }
+  .modal { border-radius: 18px 18px 0 0; max-height: 92vh; }
+}
+
+
+/* ===== Navbar follows the scroll ===== */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  box-shadow: 0 2px 12px rgba(20, 60, 40, 0.08);
+}
+#how-it-works, #about { scroll-margin-top: 90px; }
+@media (max-width: 620px) {
+  .topbar { height: 66px; }
+  #how-it-works, #about { scroll-margin-top: 76px; }
+}
