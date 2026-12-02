@@ -1,12 +1,6 @@
+**Website Link:** https://civiccareid-ph.onrender.com
+
 # CivicCareID PH — Project Context (README)
-
-> **Purpose of this file:** a compact context file for humans and AI agents working on this repo.
-> Paste it into your agent's context / workspace instructions. The full rationale and detail live in
-> `CivicCareID_Development-Plan.docx` — this file and that plan describe the **same** architecture.
-
-**Course:** STSWENG (Advanced Software Engineering) · **Team:** Group 05 · **Version:** 1.0 (Nov 2026)
-
----
 
 ## 1. What we're building
 
