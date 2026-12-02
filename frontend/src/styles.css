@@ -2416,3 +2416,10 @@ img, svg, video { max-width: 100%; }
   .topbar { height: 66px; }
   #how-it-works, #about { scroll-margin-top: 76px; }
 }
+
+/* ===== Contrast fixes ===== */
+.side-link.active,
+.side-link.active:hover,
+.side-link.active:focus { background: var(--c-green); color: #fff; }
+.oversight-row span { color: #3f5448; }
+.oversight-row b { color: #12301f; }
