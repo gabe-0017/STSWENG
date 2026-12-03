@@ -5,8 +5,6 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.dao.InvalidDataAccessApiUsageException;
-import org.springframework.data.mapping.PropertyReferenceException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -65,16 +63,20 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return problem(HttpStatus.BAD_REQUEST, "Invalid request", e.getMessage());
     }
 
-    /** ?sort=nonsense: a client mistake (400), not a server error. */
-    @ExceptionHandler({PropertyReferenceException.class, InvalidDataAccessApiUsageException.class})
-    ProblemDetail badSortOrDataAccess(Exception e) {
+    /**
+     * Anything not handled above. ?sort=nonsense is a client mistake (400); everything else is a 500 with the
+     * same JSON shape as other errors. The sort exception is matched by name because Spring Data moved that
+     * class to another package between versions.
+     */
+    @ExceptionHandler(RuntimeException.class)
+    ProblemDetail unexpected(RuntimeException e) {
         for (Throwable t = e; t != null; t = t.getCause()) {
-            if (t instanceof PropertyReferenceException) {
+            if ("PropertyReferenceException".equals(t.getClass().getSimpleName())) {
                 return problem(HttpStatus.BAD_REQUEST, "Invalid request",
                         "Unknown sort field. Check the 'sort' parameter.");
             }
         }
-        log.error("Data access error", e);
+        log.error("Unexpected error", e);
         return problem(HttpStatus.INTERNAL_SERVER_ERROR, "Server error", "Something went wrong.");
     }
 
