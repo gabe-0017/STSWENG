@@ -11,3 +11,5 @@ databaseChangeLog:
       file: db/changelog/changes/005-discount-transactions.yaml
   - include:
       file: db/changelog/changes/006-tax-claims.yaml
+  - include:
+      file: db/changelog/changes/007-password-reset-tokens.yaml

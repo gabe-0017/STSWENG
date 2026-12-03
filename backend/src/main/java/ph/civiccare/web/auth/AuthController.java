@@ -8,8 +8,12 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import ph.civiccare.application.auth.AuthService;
+import ph.civiccare.application.auth.PasswordResetService;
 import ph.civiccare.web.auth.AuthDtos.AccountResponse;
+import ph.civiccare.web.auth.AuthDtos.ForgotPasswordRequest;
 import ph.civiccare.web.auth.AuthDtos.LoginRequest;
+import ph.civiccare.web.auth.AuthDtos.MessageResponse;
+import ph.civiccare.web.auth.AuthDtos.ResetPasswordRequest;
 import ph.civiccare.web.auth.AuthDtos.SignupRequest;
 import ph.civiccare.web.auth.AuthDtos.TokenResponse;
 
@@ -18,9 +22,11 @@ import ph.civiccare.web.auth.AuthDtos.TokenResponse;
 public class AuthController {
 
     private final AuthService authService;
+    private final PasswordResetService passwordReset;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, PasswordResetService passwordReset) {
         this.authService = authService;
+        this.passwordReset = passwordReset;
     }
 
     @PostMapping("/login")
@@ -34,5 +40,19 @@ public class AuthController {
     AccountResponse signup(@Valid @RequestBody SignupRequest request) {
         return AccountResponse.from(
                 authService.signUpCitizen(request.email(), request.password(), request.fullName()));
+    }
+
+    /** Always answers 202, whether or not the email has an account. */
+    @PostMapping("/forgot-password")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    MessageResponse forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
+        passwordReset.requestReset(request.email());
+        return new MessageResponse("If an account exists for that email, a reset link has been sent.");
+    }
+
+    @PostMapping("/reset-password")
+    MessageResponse resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+        passwordReset.resetPassword(request.token(), request.newPassword());
+        return new MessageResponse("Your password has been changed. You can log in now.");
     }
 }

@@ -67,6 +67,8 @@ curl -s "$B/registrations?status=SUBMITTED" -H "Authorization: Bearer $TOKEN"
 | Method & path | Role | Notes |
 |---|---|---|
 | `POST /api/v1/auth/signup` | public | Citizen self sign-up `{email, password, fullName}` |
+| `POST /api/v1/auth/forgot-password` | public | `{email}`. Always 202. Emails a one-time link (30 min); 1 per minute per account. Without `RESEND_API_KEY` the link is written to the server log (demo mode) |
+| `POST /api/v1/auth/reset-password` | public | `{token, newPassword}`. 400 if the link is invalid, used or expired |
 | `POST /api/v1/auth/login` | public | Returns `{accessToken, expiresAt, role}` |
 | `GET /api/v1/me` | any | Own account |
 | `GET /api/v1/me/registration` | CITIZEN | Latest own registration, ID card and ledger status (404 if none) |

@@ -71,6 +71,11 @@ public class UserAccount {
         return passwordHash;
     }
 
+    /** Replaces the stored password hash (the caller hashes the new password). */
+    public void changePasswordHash(String newHash) {
+        this.passwordHash = Require.notBlank(newHash, "passwordHash");
+    }
+
     public String fullName() {
         return fullName;
     }

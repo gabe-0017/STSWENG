@@ -68,10 +68,11 @@ const ROLE_MAP = {
 /* Pages live in the URL hash (#/login, #/register, #/dashboard) so the browser's
    Back and Forward buttons work. The server never sees the hash, so no server
    routing is needed. */
-const PAGES = ["home", "login", "register", "dashboard"];
+const PAGES = ["home", "login", "register", "dashboard", "forgot-password", "reset-password"];
 
 function pageFromHash() {
-  const name = window.location.hash.replace(/^#\/?/, "");
+  // "#/reset-password?token=..." -> "reset-password" (the part after "?" is read by the page itself)
+  const name = window.location.hash.replace(/^#\/?/, "").split("?")[0];
   return PAGES.includes(name) ? name : "home";
 }
 
@@ -249,6 +250,8 @@ function App() {
           setPage={setPage}
         />
       )}
+      {page === "forgot-password" && <ForgotPasswordPage setPage={setPage} />}
+      {page === "reset-password" && <ResetPasswordPage setPage={setPage} />}
       {page === "register" && (
         <RegisterPage
           setPage={setPage}
@@ -630,12 +633,150 @@ function LoginPage({ handleLogin, setPage }) {
           </button>
 
 
+          <div className="auth-forgot">
+            <button type="button" className="link-button" onClick={() => setPage("forgot-password")}>
+              Forgot password?
+            </button>
+          </div>
+
           <div className="auth-bottom">
             Don't have an account?{" "}
             <button type="button" onClick={() => setPage("register")}>
               Sign up
             </button>
           </div>
+        </form>
+      </div>
+    </main>
+  );
+}
+
+
+/* ==========================================================================
+   Forgot / reset password
+   ========================================================================== */
+
+function ForgotPasswordPage({ setPage }) {
+  const [email, setEmail] = useState("");
+  const [sent, setSent] = useState(false);
+  const [formError, setFormError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function submit() {
+    setFormError("");
+    setLoading(true);
+    try {
+      await api("/auth/forgot-password", { method: "POST", body: { email }, auth: false });
+      setSent(true);
+    } catch (err) {
+      setFormError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <main className="auth-layout single">
+      <div className="auth-main">
+        <form className="auth-form" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+          <button type="button" className="back-link" onClick={() => setPage("login")}>
+            ← Back to log in
+          </button>
+          <h2>Forgot your password?</h2>
+          {sent ? (
+            <p className="form-ok" role="status">
+              If an account exists for <strong>{email}</strong>, we sent a link to reset the password.
+              The link works once and expires in 30 minutes. Check your spam folder too.
+            </p>
+          ) : (
+            <>
+              <p className="muted">Enter the email you signed up with. We will send you a link to choose a new password.</p>
+              <label className="field-label" htmlFor="forgot-email">Email</label>
+              <input
+                id="forgot-email"
+                type="email"
+                required
+                autoComplete="email"
+                placeholder="name@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+              {formError && <p className="form-error" role="alert">{formError}</p>}
+              <button className="button primary full" type="submit" disabled={loading}>
+                {loading ? "Sending…" : "Send reset link"} <ArrowRight size={17} />
+              </button>
+            </>
+          )}
+        </form>
+      </div>
+    </main>
+  );
+}
+
+function ResetPasswordPage({ setPage }) {
+  const token = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("token") ?? "";
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [done, setDone] = useState(false);
+  const [formError, setFormError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function submit() {
+    setFormError("");
+    if (password.length < 8) return setFormError("Use at least 8 characters.");
+    if (password !== confirm) return setFormError("The two passwords do not match.");
+    setLoading(true);
+    try {
+      await api("/auth/reset-password", {
+        method: "POST", body: { token, newPassword: password }, auth: false,
+      });
+      setDone(true);
+    } catch (err) {
+      setFormError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <main className="auth-layout single">
+      <div className="auth-main">
+        <form className="auth-form" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+          <h2>Choose a new password</h2>
+          {done ? (
+            <>
+              <p className="form-ok" role="status">Your password has been changed.</p>
+              <button className="button primary full" type="button" onClick={() => setPage("login")}>
+                Go to log in <ArrowRight size={17} />
+              </button>
+            </>
+          ) : !token ? (
+            <>
+              <p className="form-error" role="alert">This link is incomplete. Please request a new one.</p>
+              <button className="button primary full" type="button" onClick={() => setPage("forgot-password")}>
+                Request a new link
+              </button>
+            </>
+          ) : (
+            <>
+              <label className="field-label" htmlFor="new-password">New password</label>
+              <input id="new-password" type="password" required minLength={8} maxLength={72}
+                autoComplete="new-password" placeholder="At least 8 characters"
+                value={password} onChange={(e) => setPassword(e.target.value)} />
+              <label className="field-label" htmlFor="confirm-password">Type it again</label>
+              <input id="confirm-password" type="password" required maxLength={72}
+                autoComplete="new-password" value={confirm}
+                onChange={(e) => setConfirm(e.target.value)} />
+              {formError && <p className="form-error" role="alert">{formError}</p>}
+              <button className="button primary full" type="submit" disabled={loading}>
+                {loading ? "Saving…" : "Save new password"} <ArrowRight size={17} />
+              </button>
+              <div className="auth-bottom">
+                Link expired?{" "}
+                <button type="button" onClick={() => setPage("forgot-password")}>Request a new one</button>
+              </div>
+            </>
+          )}
         </form>
       </div>
     </main>

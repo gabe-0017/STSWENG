@@ -25,5 +25,11 @@ services:
         generateValue: true
       - key: ID_HMAC_SECRET
         generateValue: true
+      # The site's public address, used in password reset links, e.g. https://civiccareid.onrender.com
+      - key: PUBLIC_BASE_URL
+        sync: false
+      # Optional: Resend API key so reset links are really emailed (without it, links go to the Render log)
+      - key: RESEND_API_KEY
+        sync: false
       - key: DEMO_DATA_ENABLED
         value: "false"
