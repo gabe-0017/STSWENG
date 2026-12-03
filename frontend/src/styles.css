@@ -2560,3 +2560,6 @@ img, svg, video { max-width: 100%; }
     border-radius: 10px;
   }
 }
+
+/* Space between a card and the metric cards under it (Ledger page) */
+.content-card + .metric-grid, .metric-grid + .content-card { margin-top: 18px; }

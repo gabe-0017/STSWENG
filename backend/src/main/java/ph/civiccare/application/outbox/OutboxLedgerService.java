@@ -3,6 +3,7 @@ package ph.civiccare.application.outbox;
 import java.time.Clock;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import ph.civiccare.domain.ledger.LedgerService;
 import ph.civiccare.domain.ledger.LedgerSyncStatus;
@@ -18,10 +19,12 @@ public class OutboxLedgerService implements LedgerService {
 
     private final ChainOutboxRepository outbox;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
-    public OutboxLedgerService(ChainOutboxRepository outbox, Clock clock) {
+    public OutboxLedgerService(ChainOutboxRepository outbox, Clock clock, ApplicationEventPublisher events) {
         this.outbox = outbox;
         this.clock = clock;
+        this.events = events;
     }
 
     @Override
@@ -29,12 +32,14 @@ public class OutboxLedgerService implements LedgerService {
         String payload = "{\"idHmac\":\"%s\",\"recordType\":\"%s\",\"validUntil\":\"%s\"}".formatted(
                 registration.citizen().idHmac().hex(), registration.recordType(), card.validUntil());
         outbox.save(new ChainOutboxEntry(registration.id(), OutboxOperation.REGISTER, payload, clock.instant()));
+        events.publishEvent(new OutboxQueued());
     }
 
     @Override
     public void anchorRevocation(Registration registration) {
         String payload = "{\"idHmac\":\"%s\"}".formatted(registration.citizen().idHmac().hex());
         outbox.save(new ChainOutboxEntry(registration.id(), OutboxOperation.REVOKE, payload, clock.instant()));
+        events.publishEvent(new OutboxQueued());
     }
 
     @Override

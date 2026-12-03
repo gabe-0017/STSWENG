@@ -69,6 +69,12 @@ curl -s "$B/registrations?status=SUBMITTED" -H "Authorization: Bearer $TOKEN"
 | `POST /api/v1/auth/signup` | public | Citizen self sign-up `{email, password, fullName}` |
 | `POST /api/v1/auth/forgot-password` | public | `{email}`. Always 202. Emails a one-time link (30 min); 1 per minute per account. Without `RESEND_API_KEY` the link is written to the server log (demo mode) |
 | `POST /api/v1/auth/reset-password` | public | `{token, newPassword}`. 400 if the link is invalid, used or expired |
+| `POST /api/v1/auth/access-request` | public | LGU staff / shop asks for an account `{email, password, fullName, role: LGU_STAFF or ESTABLISHMENT, details}`. Cannot log in until a Government admin approves. Logging in meanwhile explains where the request stands |
+| `GET /api/v1/admin/access-requests` | GOV | `?status=PENDING\|APPROVED\|REJECTED`, paged. `GET .../pending-count` gives the number waiting |
+| `POST /api/v1/admin/access-requests/{id}/approve` | GOV | Creates the account from the request |
+| `POST /api/v1/admin/access-requests/{id}/reject` | GOV | `{reason}` shown to the requester when they try to log in |
+| `GET /api/v1/admin/ledger/consistency` | GOV | Re-checks every hash in the ledger; `intact`, entry counts, `brokenAtSeq`, `problem` |
+| `GET /api/v1/admin/ledger/entries` | GOV | Latest ledger entries (`?size=`, max 50): sequence, operation, hash, time. No personal data |
 | `POST /api/v1/auth/login` | public | Returns `{accessToken, expiresAt, role}` |
 | `GET /api/v1/me` | any | Own account |
 | `GET /api/v1/me/registration` | CITIZEN | Latest own registration, ID card and ledger status (404 if none) |
@@ -116,3 +122,26 @@ after a quiet period can be slow, and an always-on uptime ping may use up its mo
 
 See `.env.example`. In `dev` nothing is required. In `staging` the app refuses to start without
 `SPRING_DATASOURCE_*`, `JWT_SIGNING_KEY` and `ID_HMAC_SECRET` (each secret at least 32 characters).
+
+
+## Ledger (Option A: hash-chained table)
+
+Approving or revoking an ID writes a row to `chain_outbox` in the same transaction. A scheduled job
+(`OutboxScheduler`: right after each approval, plus an hourly sweep for retries, so the free Neon database can still sleep) moves each row into `ledger_entries`, where every entry stores the hash of the
+entry before it (`HashChain`). Editing or deleting any row breaks every later hash; `GET /admin/ledger/consistency`
+(and the Government "Ledger" tab) recompute the whole chain and compare it with the outbox.
+Failed writes are retried with a growing delay and marked `FAILED` after 8 attempts.
+Set `LEDGER_PROCESSOR_ENABLED=false` to pause the job. To move to a public chain later, replace the body of
+`OutboxProcessor.append` with a call to the contract; the rest of the app does not change.
+
+## First Government admin and staff accounts
+
+With demo data off, set `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` on Render once. The account is created
+at startup if that email does not exist yet (it never overwrites a changed password). LGU staff and shops use
+**Request access** on the login page; the admin approves them under **Access Requests**.
+
+## Rate limits
+
+`RateLimitFilter` answers 429 when too many requests come in per minute: ID checks 30 per shop account, discount
+records 60 per shop account, login 10 and sign-up 10 per address, password reset 5 and 10, access requests 5.
+Set `RATE_LIMIT_ENABLED=false` to turn it off (tests do).

@@ -1,6 +1,12 @@
-**Website Link:** https://civiccareid-ph.onrender.com
-
 # CivicCareID PH — Project Context (README)
+
+> **Purpose of this file:** a compact context file for humans and AI agents working on this repo.
+> Paste it into your agent's context / workspace instructions. The full rationale and detail live in
+> `CivicCareID_Development-Plan.docx` — this file and that plan describe the **same** architecture.
+
+**Course:** STSWENG (Advanced Software Engineering) · **Team:** Group 05 · **Version:** 1.0 (Nov 2026)
+
+---
 
 ## 1. What we're building
 
@@ -90,12 +96,11 @@ Inside `backend/`:
 ```
 src/main/java/ph/civiccare/
   domain/            # INSIDE: entities, value objects, repositories, domain services
-    registration/    Citizen, Registration, RegistrationStatus, BirthDate(VO), IdHmac(VO)
-    verification/    VerificationToken(VO), EligibilityResult(VO)
-    discount/        Establishment, DiscountRecord, Money(VO)
-    claims/          TaxReliefClaim, ClaimStatus
-    ledger/          LedgerService (interface — domain does not know it's a blockchain)
-  application/       # OUTSIDE: EmailService, QrService, TokenService, ChainGateway (web3j impl), OutboxProcessor
+    registration/    Citizen, Registration, RegistrationStatus, IdCard, BirthDate(VO), IdHmac(VO), GovIdNumber(VO)
+    discount/        DiscountTransaction, DiscountService, IdVerificationService (what an establishment may learn)
+    claim/           TaxClaim, ClaimStatus, TaxClaimService
+    ledger/          LedgerService (interface: the domain does not know it is a blockchain)
+  application/       # OUTSIDE: auth (login, password reset, access requests), outbox + ledger (OutboxProcessor, hash-chained ledger), demo seeder
   web/               # OUTSIDE: controllers, DTOs, GlobalExceptionHandler (@RestControllerAdvice)
   config/            # Security, CORS, cache, web3j, rate-limit beans
 contracts/           # Solidity: SeniorRegistry.sol, tests (*.t.sol), Hardhat config

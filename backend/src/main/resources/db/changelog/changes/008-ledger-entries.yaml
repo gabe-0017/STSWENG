@@ -1,0 +1,19 @@
+databaseChangeLog:
+  - changeSet:
+      id: 008-create-ledger-entries
+      author: group019
+      comment: Append-only, hash-chained ledger (Option A). Every entry stores the hash of the one before it, so any edit or deletion breaks the chain and is detected by the integrity check.
+      changes:
+        - createTable:
+            tableName: ledger_entries
+            columns:
+              - column: { name: seq, type: bigint, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: outbox_id, type: uuid, constraints: { nullable: false, unique: true, uniqueConstraintName: uq_ledger_outbox } }
+              - column: { name: registration_id, type: uuid, constraints: { nullable: false } }
+              - column: { name: operation, type: varchar(20), constraints: { nullable: false } }
+              - column: { name: payload, type: text, constraints: { nullable: false } }
+              - column: { name: prev_hash, type: varchar(64), constraints: { nullable: false, unique: true, uniqueConstraintName: uq_ledger_prev_hash } }
+              - column: { name: entry_hash, type: varchar(64), constraints: { nullable: false, unique: true, uniqueConstraintName: uq_ledger_entry_hash } }
+              - column: { name: created_at, type: timestamp with time zone, constraints: { nullable: false } }
+        - sql:
+            sql: ALTER TABLE ledger_entries ENABLE ROW LEVEL SECURITY;

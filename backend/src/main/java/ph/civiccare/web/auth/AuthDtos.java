@@ -2,6 +2,7 @@ package ph.civiccare.web.auth;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.UUID;
@@ -23,6 +24,15 @@ public final class AuthDtos {
             @NotBlank @Email @Size(max = 254) String email,
             @NotBlank @Size(min = 8, max = 72) String password,
             @NotBlank @Size(max = 200) String fullName) {
+    }
+
+    /** LGU_STAFF or ESTABLISHMENT only (checked by the service). details = office or business address. */
+    public record AccessRequestSubmit(
+            @NotBlank @Email @Size(max = 254) String email,
+            @NotBlank @Size(min = 8, max = 72) String password,
+            @NotBlank @Size(max = 200) String fullName,
+            @NotNull Role role,
+            @NotBlank @Size(max = 300) String details) {
     }
 
     public record ForgotPasswordRequest(@NotBlank @Email @Size(max = 254) String email) {

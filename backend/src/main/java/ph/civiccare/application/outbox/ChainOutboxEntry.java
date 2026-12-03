@@ -88,6 +88,29 @@ public class ChainOutboxEntry {
         return status;
     }
 
+    public int attempts() {
+        return attempts;
+    }
+
+    /** Written to the ledger: remember the entry hash as the "transaction hash". */
+    public void confirm(String entryHash) {
+        this.status = LedgerSyncStatus.CONFIRMED;
+        this.txHash = Require.notBlank(entryHash, "entryHash");
+        this.lastError = null;
+    }
+
+    /** Failed attempt: retry later with a growing delay, and give up (FAILED) after MAX_ATTEMPTS. */
+    public void recordFailure(String error, Instant now, int maxAttempts) {
+        this.attempts++;
+        this.lastError = error == null ? "unknown error" : error.substring(0, Math.min(error.length(), 500));
+        if (this.attempts >= maxAttempts) {
+            this.status = LedgerSyncStatus.FAILED;
+        } else {
+            long delaySeconds = Math.min(10L << Math.min(this.attempts, 10), 900L);
+            this.nextAttemptAt = now.plusSeconds(delaySeconds);
+        }
+    }
+
     @Override
     public boolean equals(Object o) {
         return this == o || (o instanceof ChainOutboxEntry other && id.equals(other.id));

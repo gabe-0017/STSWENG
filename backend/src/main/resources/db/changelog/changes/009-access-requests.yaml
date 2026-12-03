@@ -1,0 +1,34 @@
+databaseChangeLog:
+  - changeSet:
+      id: 009-create-access-requests
+      author: group019
+      comment: LGU staff and establishments ask for an account here; a government admin approves it, which creates the real account.
+      changes:
+        - createTable:
+            tableName: access_requests
+            columns:
+              - column: { name: id, type: uuid, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: email, type: varchar(254), constraints: { nullable: false } }
+              - column: { name: password_hash, type: varchar(100), constraints: { nullable: false } }
+              - column: { name: full_name, type: varchar(200), constraints: { nullable: false } }
+              - column: { name: role, type: varchar(20), constraints: { nullable: false } }
+              - column: { name: details, type: varchar(300), constraints: { nullable: false } }
+              - column: { name: status, type: varchar(20), constraints: { nullable: false } }
+              - column: { name: reason, type: varchar(500) }
+              - column: { name: reviewed_by, type: uuid }
+              - column: { name: reviewed_at, type: timestamp with time zone }
+              - column: { name: created_at, type: timestamp with time zone, constraints: { nullable: false } }
+              - column: { name: version, type: bigint, constraints: { nullable: false } }
+        - createIndex:
+            tableName: access_requests
+            indexName: ix_access_requests_status_created
+            columns:
+              - column: { name: status }
+              - column: { name: created_at }
+        - createIndex:
+            tableName: access_requests
+            indexName: ix_access_requests_email
+            columns:
+              - column: { name: email }
+        - sql:
+            sql: ALTER TABLE access_requests ENABLE ROW LEVEL SECURITY;

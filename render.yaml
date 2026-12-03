@@ -8,7 +8,7 @@ services:
     dockerContext: .
     plan: free
     branch: main
-    healthCheckPath: /actuator/health
+    healthCheckPath: /actuator/health/liveness
     envVars:
       - key: SPRING_PROFILES_ACTIVE
         value: staging
@@ -30,6 +30,12 @@ services:
         sync: false
       # Optional: Resend API key so reset links are really emailed (without it, links go to the Render log)
       - key: RESEND_API_KEY
+        sync: false
+      # First Government admin (created once, only if the email has no account). Then add LGU staff and shops
+      # through "Request access" and approve them from this admin's Access Requests tab.
+      - key: BOOTSTRAP_ADMIN_EMAIL
+        sync: false
+      - key: BOOTSTRAP_ADMIN_PASSWORD
         sync: false
       - key: DEMO_DATA_ENABLED
         value: "false"

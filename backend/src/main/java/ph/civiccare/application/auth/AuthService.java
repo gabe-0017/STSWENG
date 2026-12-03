@@ -24,15 +24,17 @@ public class AuthService {
 
     private final UserAccountRepository accounts;
     private final PasswordEncoder passwordEncoder;
+    private final AccessRequestRepository accessRequests;
     private final AccessTokenService tokens;
     private final Clock clock;
     /** Compared against when the email is unknown, so both cases take the same time. */
     private final String dummyHash;
 
     public AuthService(UserAccountRepository accounts, PasswordEncoder passwordEncoder,
-                       AccessTokenService tokens, Clock clock) {
+                       AccessRequestRepository accessRequests, AccessTokenService tokens, Clock clock) {
         this.accounts = accounts;
         this.passwordEncoder = passwordEncoder;
+        this.accessRequests = accessRequests;
         this.tokens = tokens;
         this.clock = clock;
         this.dummyHash = passwordEncoder.encode(UUID.randomUUID().toString());
@@ -43,6 +45,9 @@ public class AuthService {
         Optional<UserAccount> account = accounts.findByEmail(UserAccount.normalizeEmail(email));
         String hash = account.map(UserAccount::passwordHash).orElse(dummyHash);
         boolean matches = passwordEncoder.matches(password, hash);
+        if (account.isEmpty()) {
+            explainAccessRequest(email, password);
+        }
         if (account.isEmpty() || !matches || !account.get().isEnabled()) {
             throw new BadCredentialsException(INVALID_LOGIN);
         }
@@ -68,5 +73,23 @@ public class AuthService {
     @Transactional(readOnly = true)
     public UserAccount get(UUID accountId) {
         return accounts.findById(accountId).orElseThrow(() -> new NotFoundException("Account not found"));
+    }
+
+    /**
+     * Someone who asked for access and types the password they chose is told where their request stands,
+     * instead of a plain "invalid password". The password check means a stranger learns nothing.
+     */
+    private void explainAccessRequest(String email, String password) {
+        accessRequests.findFirstByEmailOrderByCreatedAtDesc(UserAccount.normalizeEmail(email))
+                .filter(r -> passwordEncoder.matches(password, r.passwordHash()))
+                .ifPresent(r -> {
+                    if (r.status() == AccessRequestStatus.PENDING) {
+                        throw new BadCredentialsException(
+                                "Your access request is still waiting for approval. Please try again later.");
+                    }
+                    if (r.status() == AccessRequestStatus.REJECTED) {
+                        throw new BadCredentialsException("Your access request was not approved: " + r.reason());
+                    }
+                });
     }
 }

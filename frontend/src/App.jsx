@@ -68,7 +68,7 @@ const ROLE_MAP = {
 /* Pages live in the URL hash (#/login, #/register, #/dashboard) so the browser's
    Back and Forward buttons work. The server never sees the hash, so no server
    routing is needed. */
-const PAGES = ["home", "login", "register", "dashboard", "forgot-password", "reset-password"];
+const PAGES = ["home", "login", "register", "dashboard", "forgot-password", "reset-password", "request-access"];
 
 function pageFromHash() {
   // "#/reset-password?token=..." -> "reset-password" (the part after "?" is read by the page itself)
@@ -317,6 +317,7 @@ function App() {
       )}
       {page === "forgot-password" && <ForgotPasswordPage setPage={setPage} />}
       {page === "reset-password" && <ResetPasswordPage setPage={setPage} />}
+      {page === "request-access" && <RequestAccessPage setPage={setPage} />}
       {page === "register" && (
         <RegisterPage
           setPage={setPage}
@@ -463,7 +464,7 @@ function HomePage({ openLogin, setPage, goSection }) {
             <CheckCircle2 size={18} />
             <span>
               <b>Verification ready</b>
-              <small>QR-based ID lookup</small>
+              <small>Instant ID number lookup</small>
             </span>
           </div>
 
@@ -485,8 +486,8 @@ function HomePage({ openLogin, setPage, goSection }) {
           <span>same format nationwide</span>
         </div>
         <div>
-          <strong>QR</strong>
-          <span>quick checks at the counter</span>
+          <strong>Instant</strong>
+          <span>checks at the counter</span>
         </div>
         <div>
           <strong>Private</strong>
@@ -522,7 +523,7 @@ function HomePage({ openLogin, setPage, goSection }) {
             number="03"
             icon={WalletCards}
             title="Receive your ID"
-            text="Approved applicants receive their digital SC or PWD ID with a unique QR code."
+            text="Approved applicants receive their digital SC or PWD ID with a unique ID number."
           />
           <Step
             number="04"
@@ -711,6 +712,12 @@ function LoginPage({ handleLogin, setPage, message }) {
               Sign up
             </button>
           </div>
+          <div className="auth-bottom">
+            Working for an LGU or running a shop?{" "}
+            <button type="button" onClick={() => setPage("request-access")}>
+              Request access
+            </button>
+          </div>
         </form>
       </div>
     </main>
@@ -846,6 +853,306 @@ function ResetPasswordPage({ setPage }) {
         </form>
       </div>
     </main>
+  );
+}
+
+
+/* ==========================================================================
+   Request access (LGU staff and establishments) and the admin queue for it
+   ========================================================================== */
+
+const ACCESS_ROLES = [
+  ["LGU_STAFF", "LGU / OSCA staff"],
+  ["ESTABLISHMENT", "Shop or establishment"],
+];
+const ACCESS_ROLE_LABEL = Object.fromEntries(ACCESS_ROLES);
+
+function RequestAccessPage({ setPage }) {
+  const [role, setRole] = useState("ESTABLISHMENT");
+  const [form, setForm] = useState({ fullName: "", details: "", email: "", password: "", confirm: "" });
+  const [done, setDone] = useState(false);
+  const [formError, setFormError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const isShop = role === "ESTABLISHMENT";
+
+  const update = (name) => (e) => setForm({ ...form, [name]: e.target.value });
+
+  async function submit() {
+    setFormError("");
+    if (form.password !== form.confirm) return setFormError("The two passwords do not match.");
+    setLoading(true);
+    try {
+      await api("/auth/access-request", {
+        method: "POST", auth: false,
+        body: { email: form.email, password: form.password, fullName: form.fullName, role, details: form.details },
+      });
+      setDone(true);
+    } catch (err) {
+      setFormError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <main className="auth-layout single">
+      <div className="auth-main">
+        <form className="auth-form" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+          <button type="button" className="back-link" onClick={() => setPage("login")}>← Back to log in</button>
+          <h2>Request access</h2>
+          {done ? (
+            <>
+              <p className="form-ok" role="status">
+                Request received. A government admin will review it. Log in with the email and password
+                you just chose once it is approved. If you try earlier, the login page will tell you where it stands.
+              </p>
+              <button className="button primary full" type="button" onClick={() => setPage("login")}>
+                Back to log in <ArrowRight size={17} />
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="muted">
+                For LGU staff and shop owners. Senior Citizens and PWDs do not need this: they can sign up directly.
+              </p>
+              <label className="field-label">I am</label>
+              <div className="role-options">
+                {ACCESS_ROLES.map(([value, label]) => (
+                  <button key={value} type="button"
+                    className={role === value ? "role-option selected" : "role-option"}
+                    onClick={() => setRole(value)}>
+                    {value === "LGU_STAFF" ? <ClipboardList size={19} /> : <Store size={19} />}
+                    <span>{label}</span>
+                    {role === value && <CheckCircle2 size={17} />}
+                  </button>
+                ))}
+              </div>
+
+              <label className="field-label" htmlFor="ra-name">{isShop ? "Shop or business name" : "Office name"}</label>
+              <input id="ra-name" required maxLength={200} value={form.fullName} onChange={update("fullName")}
+                placeholder={isShop ? "e.g. Mercury Botika" : "e.g. Quezon City OSCA"} />
+
+              <label className="field-label" htmlFor="ra-details">{isShop ? "Business address" : "Office address and LGU"}</label>
+              <input id="ra-details" required maxLength={300} value={form.details} onChange={update("details")}
+                placeholder="Street, city" />
+
+              <label className="field-label" htmlFor="ra-email">Email</label>
+              <input id="ra-email" type="email" required autoComplete="email" maxLength={254}
+                value={form.email} onChange={update("email")} placeholder="name@example.com" />
+
+              <label className="field-label" htmlFor="ra-password">Choose a password</label>
+              <input id="ra-password" type="password" required minLength={8} maxLength={72}
+                autoComplete="new-password" placeholder="At least 8 characters"
+                value={form.password} onChange={update("password")} />
+              <label className="field-label" htmlFor="ra-confirm">Type it again</label>
+              <input id="ra-confirm" type="password" required maxLength={72} autoComplete="new-password"
+                value={form.confirm} onChange={update("confirm")} />
+
+              {formError && <p className="form-error" role="alert">{formError}</p>}
+              <button className="button primary full" type="submit" disabled={loading}>
+                {loading ? "Sending…" : "Send request"} <ArrowRight size={17} />
+              </button>
+              <p className="table-footnote">
+                Demo environment: use made-up details only. A government admin must approve your request before you can log in.
+              </p>
+            </>
+          )}
+        </form>
+      </div>
+    </main>
+  );
+}
+
+const ACCESS_FILTERS = [
+  ["PENDING", "Pending"],
+  ["APPROVED", "Approved"],
+  ["REJECTED", "Not approved"],
+  ["ALL", "All"],
+];
+
+function AdminAccess() {
+  const [filter, setFilter] = useState("PENDING");
+  const [page, setPage] = useState(0);
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  const [open, setOpen] = useState(null);
+  const [flash, setFlash] = useState("");
+
+  function load() {
+    setError("");
+    const params = new URLSearchParams({ page, size: 10 });
+    if (filter !== "ALL") params.set("status", filter);
+    api(`/admin/access-requests?${params}`).then(setData).catch((err) => setError(err.message));
+  }
+  useEffect(load, [filter, page]);
+
+  return (
+    <div className="content-card">
+      <span className="eyebrow">ACCOUNT REQUESTS</span>
+      <h2>Access requests</h2>
+      <p className="muted">
+        LGU offices and shops ask for an account here. Approving creates their login straight away.
+        Check that the name and address look real before you approve.
+      </p>
+
+      <div className="filter-chips" role="group" aria-label="Filter by status">
+        {ACCESS_FILTERS.map(([value, label]) => (
+          <button key={value} className={filter === value ? "chip active" : "chip"}
+            onClick={() => { setFilter(value); setPage(0); setFlash(""); }}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {flash && (
+        <div className="demo-banner">
+          <span><BadgeCheck size={17} /> {flash}</span>
+          <button onClick={() => setFlash("")} aria-label="Dismiss">×</button>
+        </div>
+      )}
+      {error && <p className="form-error" role="alert">{error}</p>}
+      {!data && !error && <p className="muted">Loading requests…</p>}
+      {data && data.content.length === 0 && (
+        <p className="muted">{filter === "PENDING" ? "No requests are waiting." : "No requests match this filter."}</p>
+      )}
+
+      {data && data.content.length > 0 && (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Name</th><th>Type</th><th>Requested</th><th>Status</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+              {data.content.map((r) => (
+                <tr key={r.id}>
+                  <td data-label="Name"><b>{r.fullName}</b></td>
+                  <td data-label="Type">{ACCESS_ROLE_LABEL[r.role] ?? r.role}</td>
+                  <td data-label="Requested">{formatDate(r.createdAt)}</td>
+                  <td data-label="Status"><StatusPill status={r.status === "PENDING" ? "SUBMITTED" : r.status} /></td>
+                  <td>
+                    <button className="table-action" onClick={() => setOpen(r)}>
+                      {r.status === "PENDING" ? "Review" : "View"}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {data && data.totalPages > 1 && (
+        <div className="pager">
+          <button className="button secondary small" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</button>
+          <span className="muted">Page {page + 1} of {data.totalPages}</span>
+          <button className="button secondary small" disabled={page + 1 >= data.totalPages} onClick={() => setPage(page + 1)}>Next</button>
+        </div>
+      )}
+
+      {open && (
+        <AccessDialog
+          request={open}
+          onClose={() => setOpen(null)}
+          onDone={(message) => { setOpen(null); setFlash(message); load(); }}
+        />
+      )}
+    </div>
+  );
+}
+
+function AccessDialog({ request, onClose, onDone }) {
+  const [mode, setMode] = useState(null); // "reject" | null
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [confirmApprove, setConfirmApprove] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  async function act(kind) {
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/admin/access-requests/${request.id}/${kind}`, {
+        method: "POST",
+        body: kind === "approve" ? undefined : { reason: reason.trim() },
+      });
+      onDone(`${kind === "approve" ? "Approved" : "Declined"} the request from ${request.fullName}.`);
+    } catch (err) {
+      setError(err.message);
+      setConfirmApprove(false);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="access-title" onClick={(e) => e.stopPropagation()}>
+        <div className="card-heading">
+          <div>
+            <span className="eyebrow">ACCESS REQUEST</span>
+            <h2 id="access-title">{request.fullName}</h2>
+          </div>
+          <button className="icon-button" onClick={onClose} aria-label="Close"><X size={18} /></button>
+        </div>
+        <div className="detail-list">
+          <div className="oversight-row"><span>Status</span><StatusPill status={request.status === "PENDING" ? "SUBMITTED" : request.status} /></div>
+          <div className="oversight-row"><span>Account type</span><b>{ACCESS_ROLE_LABEL[request.role] ?? request.role}</b></div>
+          <div className="oversight-row"><span>Email</span><b>{request.email}</b></div>
+          <div className="oversight-row"><span>Address</span><b>{request.details}</b></div>
+          <div className="oversight-row"><span>Requested</span><b>{formatDateTime(request.createdAt)}</b></div>
+          {request.reviewedAt && <div className="oversight-row"><span>Decided</span><b>{formatDateTime(request.reviewedAt)}</b></div>}
+          {request.reason && <div className="oversight-row"><span>Reason</span><b>{request.reason}</b></div>}
+        </div>
+
+        {mode === "reject" && (
+          <div>
+            <label className="field-label" htmlFor="access-reason">Reason for declining (the requester will see this)</label>
+            <textarea id="access-reason" rows={3} maxLength={500} value={reason}
+              onChange={(e) => setReason(e.target.value)} autoFocus />
+          </div>
+        )}
+        {error && <p className="form-error" role="alert">{error}</p>}
+
+        {confirmApprove && (
+          <ConfirmDialog
+            title={`Approve ${request.fullName}?`}
+            confirmLabel="Yes, create account"
+            busy={busy}
+            onConfirm={() => act("approve")}
+            onCancel={() => setConfirmApprove(false)}
+          >
+            <p>
+              This creates a {ACCESS_ROLE_LABEL[request.role]} login for {request.email} right away.
+              {request.role === "LGU_STAFF" ? " LGU staff can approve and reject ID applications." : " Shops can check IDs and record discounts."}
+            </p>
+          </ConfirmDialog>
+        )}
+
+        {request.status === "PENDING" && (
+          <div className="btn-row">
+            {!mode && (
+              <>
+                <button className="button primary" disabled={busy} onClick={() => setConfirmApprove(true)}>Approve</button>
+                <button className="button danger" disabled={busy} onClick={() => setMode("reject")}>Decline…</button>
+              </>
+            )}
+            {mode === "reject" && (
+              <>
+                <button className="button danger solid" disabled={busy || reason.trim() === ""} onClick={() => act("reject")}>
+                  {busy ? "Saving..." : "Confirm decline"}
+                </button>
+                <button className="button secondary" disabled={busy} onClick={() => { setMode(null); setReason(""); setError(""); }}>Cancel</button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -1174,6 +1481,8 @@ const TAB_SUBTITLES = {
     "Overview": "Nationwide totals. No personal details.",
     "Registry": "Every registration and its status (view only).",
     "Tax Claims": "Review the claims shops have filed.",
+    "Access Requests": "Decide who may use the LGU and shop dashboards.",
+    "Ledger": "Proof that approved IDs have not been changed.",
   },
 };
 
@@ -1181,13 +1490,15 @@ function getTabsForRole(role) {
   if (role === "citizen") return ["Overview", "My Digital ID", "My Discounts"];
   if (role === "lgu") return ["Overview", "Applications"];
   if (role === "establishment") return ["Overview", "Verify ID", "Discounts", "Tax Claims"];
-  return ["Overview", "Registry", "Tax Claims"];
+  return ["Overview", "Registry", "Access Requests", "Tax Claims", "Ledger"];
 }
 
 function getTabIcon(tab, index) {
   if (index === 0) return <Home size={17} />;
   if (tab.includes("ID") || tab.includes("Verify")) return <QrCode size={17} />;
   if (tab.includes("Application")) return <ClipboardList size={17} />;
+  if (tab === "Ledger") return <ShieldCheck size={17} />;
+  if (tab === "Access Requests") return <Users size={17} />;
   return <WalletCards size={17} />;
 }
 
@@ -1513,6 +1824,12 @@ function CitizenContent({ tab, setTab, setPage, account }) {
               <div className="oversight-row">
                 <span>ID number</span>
                 <b>{r.idCard.cardNumber}</b>
+              </div>
+            )}
+            {r.ledgerStatus && (
+              <div className="oversight-row">
+                <span>Ledger record</span>
+                <b>{LEDGER_STATUS[r.ledgerStatus]}</b>
               </div>
             )}
             {r.reason && (
@@ -1849,6 +2166,12 @@ function ReviewDialog({ id, readOnly = false, onClose, onDone }) {
               <div className="oversight-row">
                 <span>ID number</span>
                 <b>{detail.idCard.cardNumber}</b>
+              </div>
+            )}
+            {detail.ledgerStatus && (
+              <div className="oversight-row">
+                <span>Ledger record</span>
+                <b>{LEDGER_STATUS[detail.ledgerStatus]}</b>
               </div>
             )}
             {detail.reason && (
@@ -2417,17 +2740,126 @@ function VerifyPanel({ onLogged }) {
    ========================================================================== */
 
 function GovernmentContent({ tab, setTab }) {
+  if (tab === "Ledger") return <AdminLedger />;
+  if (tab === "Access Requests") return <AdminAccess />;
   if (tab === "Registry") return <ApplicationsPanel readOnly refreshKey={0} onChanged={() => {}} />;
   if (tab === "Tax Claims") return <AdminClaims />;
   return <AdminOverview setTab={setTab} />;
 }
 
+const LEDGER_STATUS = {
+  PENDING: "Being recorded…",
+  CONFIRMED: "Recorded ✓",
+  FAILED: "Recording failed (will be checked)",
+};
+
+const LEDGER_OPS = { REGISTER: "ID approved", REVOKE: "ID revoked" };
+
+function shortHash(hash) {
+  return hash ? `${hash.slice(0, 10)}…${hash.slice(-6)}` : "—";
+}
+
+/* Re-checks the whole hash chain and shows the latest entries. Hashes only: no personal data. */
+function AdminLedger() {
+  const [report, setReport] = useState(null);
+  const [entries, setEntries] = useState(null);
+  const [error, setError] = useState("");
+  const [checking, setChecking] = useState(false);
+
+  async function load() {
+    setChecking(true);
+    setError("");
+    try {
+      const [r, e] = await Promise.all([api("/admin/ledger/consistency"), api("/admin/ledger/entries?size=10")]);
+      setReport(r);
+      setEntries(e);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setChecking(false);
+    }
+  }
+  useEffect(() => { load(); }, []);
+
+  return (
+    <>
+      <div className="content-card">
+        <div className="card-heading">
+          <div>
+            <span className="eyebrow">TAMPER-EVIDENT LEDGER</span>
+            <h2>Ledger integrity</h2>
+          </div>
+          <button className="button secondary small" onClick={load} disabled={checking}>
+            {checking ? "Checking…" : "Check again"}
+          </button>
+        </div>
+        <p className="muted">
+          Every approved or revoked ID is written to a ledger where each entry contains the fingerprint
+          (hash) of the entry before it. Changing or deleting anything, even directly in the database,
+          breaks the chain, and this check will say so. No names or personal details are stored in it.
+        </p>
+        {error && <p className="form-error" role="alert">{error}</p>}
+        {!report && !error && <p className="muted">Checking the ledger…</p>}
+        {report && (
+          <div className={report.intact ? "verification-result" : "verification-result bad"} role="status">
+            {report.intact ? <CheckCircle2 size={26} /> : <X size={26} />}
+            <div>
+              <b>{report.intact ? "Ledger intact" : "Problem found"}</b>
+              <p>
+                {report.intact
+                  ? `All ${report.entries} entr${report.entries === 1 ? "y" : "ies"} checked. Nothing has been changed.`
+                  : report.problem}
+              </p>
+              <small>Checked {formatDateTime(report.checkedAt)}{report.headHash ? ` · latest fingerprint ${shortHash(report.headHash)}` : ""}</small>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {report && (
+        <div className="metric-grid">
+          <Metric label="Ledger entries" value={report.entries} note="Written and chained" icon={ShieldCheck} />
+          <Metric label="Waiting to be written" value={report.pendingWrites} note="Added within seconds" icon={ClipboardList} />
+          <Metric label="Failed writes" value={report.failedWrites} note="Need attention if above 0" icon={X} />
+        </div>
+      )}
+
+      <div className="content-card">
+        <span className="eyebrow">LATEST ENTRIES</span>
+        <h2>Recent ledger activity</h2>
+        {entries && entries.length === 0 && <p className="muted">No entries yet. They appear after the first approval.</p>}
+        {entries && entries.length > 0 && (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr><th>#</th><th>What happened</th><th>Fingerprint</th><th>Written</th></tr>
+              </thead>
+              <tbody>
+                {entries.map((e) => (
+                  <tr key={e.seq}>
+                    <td data-label="Entry"><b>{e.seq}</b></td>
+                    <td data-label="What happened">{LEDGER_OPS[e.operation] ?? e.operation}</td>
+                    <td data-label="Fingerprint"><span className="ref-number">{shortHash(e.entryHash)}</span></td>
+                    <td data-label="Written">{formatDateTime(e.createdAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
 function AdminOverview({ setTab }) {
   const [stats, setStats] = useState(null);
   const [error, setError] = useState("");
+  const [accessWaiting, setAccessWaiting] = useState(null);
 
   useEffect(() => {
     api("/admin/overview").then(setStats).catch((err) => setError(err.message));
+    api("/admin/access-requests/pending-count").then((r) => setAccessWaiting(r.pending)).catch(() => {});
   }, []);
 
   const show = (v) => (stats ? v : "…");
@@ -2440,6 +2872,7 @@ function AdminOverview({ setTab }) {
     ["Discounts logged by establishments", stats.discountsLogged],
     ["Total discount given", peso(stats.totalDiscountGiven)],
     ["Tax claims approved", `${stats.claimsApproved} (${peso(stats.approvedClaimsTotal)})`],
+    ["Account requests waiting", accessWaiting ?? "…"],
   ];
 
   return (
