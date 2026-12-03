@@ -1,0 +1,32 @@
+databaseChangeLog:
+  - changeSet:
+      id: 005-create-discount-transactions
+      author: group019
+      comment: Discounts that establishments gave to verified SC/PWD IDs (basis for tax-relief claims later)
+      changes:
+        - createTable:
+            tableName: discount_transactions
+            columns:
+              - column: { name: id, type: uuid, constraints: { primaryKey: true, nullable: false } }
+              - column:
+                  name: id_card_id
+                  type: uuid
+                  constraints: { nullable: false, foreignKeyName: fk_discounts_id_card, references: id_cards(id) }
+              - column:
+                  name: establishment_id
+                  type: uuid
+                  constraints: { nullable: false, foreignKeyName: fk_discounts_establishment, references: users(id) }
+              - column: { name: record_type, type: varchar(10), constraints: { nullable: false } }
+              - column: { name: category, type: varchar(30), constraints: { nullable: false } }
+              - column: { name: purchase_amount, type: numeric(12,2), constraints: { nullable: false } }
+              - column: { name: discount_amount, type: numeric(12,2), constraints: { nullable: false } }
+              - column: { name: created_at, type: timestamp with time zone, constraints: { nullable: false } }
+              - column: { name: version, type: bigint, constraints: { nullable: false } }
+        - createIndex:
+            tableName: discount_transactions
+            indexName: ix_discounts_establishment_created
+            columns:
+              - column: { name: establishment_id }
+              - column: { name: created_at }
+        - sql:
+            sql: ALTER TABLE discount_transactions ENABLE ROW LEVEL SECURITY;

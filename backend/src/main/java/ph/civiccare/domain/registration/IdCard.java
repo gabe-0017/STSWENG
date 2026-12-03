@@ -61,6 +61,10 @@ public class IdCard {
         return id;
     }
 
+    public Registration registration() {
+        return registration;
+    }
+
     public String cardNumber() {
         return cardNumber;
     }

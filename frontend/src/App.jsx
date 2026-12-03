@@ -913,8 +913,6 @@ function getTabIcon(tab, index) {
 
 function Dashboard({ role, setPage, logout, notice, setNotice }) {
   const [tab, setTab] = useState("Overview");
-  const [verified, setVerified] = useState(false);
-  const [discounts, setDiscounts] = useState(12);
 
   const selected = roles.find((r) => r.id === role) || roles[0];
   const tabs = getTabsForRole(role);
@@ -928,7 +926,6 @@ function Dashboard({ role, setPage, logout, notice, setNotice }) {
 
   function selectTab(name) {
     setTab(name);
-    setVerified(false);
   }
 
   return (
@@ -998,15 +995,7 @@ function Dashboard({ role, setPage, logout, notice, setNotice }) {
           <CitizenContent tab={tab} setTab={selectTab} setPage={setPage} account={account} />
         )}
         {role === "lgu" && <LguContent tab={tab} setTab={selectTab} />}
-        {role === "establishment" && (
-          <EstablishmentContent
-            tab={tab}
-            verified={verified}
-            setVerified={setVerified}
-            discounts={discounts}
-            setDiscounts={setDiscounts}
-          />
-        )}
+        {role === "establishment" && <EstablishmentContent tab={tab} setTab={selectTab} />}
         {role === "government" && <GovernmentContent tab={tab} />}
       </section>
     </main>
@@ -1619,101 +1608,326 @@ function ReviewDialog({ id, onClose, onDone }) {
 }
 
 /* ==========================================================================
-   Dashboard content: Establishment
+   Dashboard content: Establishment (real ID checks and discount log)
    ========================================================================== */
 
-function EstablishmentContent({
-  tab,
-  verified,
-  setVerified,
-  discounts,
-  setDiscounts,
-}) {
+const DISCOUNT_CATEGORIES = [
+  ["MEDICINE", "Medicine"],
+  ["FOOD_AND_DINING", "Food and dining"],
+  ["GROCERIES", "Groceries"],
+  ["TRANSPORT", "Transport"],
+  ["HEALTH_SERVICES", "Health services"],
+  ["OTHER", "Other"],
+];
+const CATEGORY_LABEL = Object.fromEntries(DISCOUNT_CATEGORIES);
+const DISCOUNT_RATE = 0.2; // preview only; the server calculates the real amount
+
+function peso(value) {
+  return "₱" + Number(value).toLocaleString("en-PH", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function formatDateTime(value) {
+  return new Date(value).toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short" });
+}
+
+function EstablishmentContent({ tab, setTab }) {
+  const [refreshKey, setRefreshKey] = useState(0);
+
   if (tab === "Verify ID") {
-    return (
-      <div className="content-card verify-card">
-        <span className="eyebrow">QR ID VERIFICATION</span>
-        <h2>Check an SC / PWD ID</h2>
-        <p className="muted">
-          Enter a sample ID reference to simulate a registry lookup.
-        </p>
-
-        <div className="verify-input">
-          <input defaultValue="SC-0000-0001" aria-label="Sample ID reference" />
-          <button className="button primary" onClick={() => setVerified(true)}>
-            <QrCode size={17} /> Verify ID
-          </button>
-        </div>
-
-        {verified && (
-          <div className="verification-result">
-            <CheckCircle2 size={23} />
-            <div>
-              <b>Sample ID verified</b>
-              <p>Juan Dela Cruz · Registration status: Active</p>
-              <small>
-                Only limited eligibility information is displayed in this demo.
-              </small>
-            </div>
-          </div>
-        )}
-      </div>
-    );
+    return <VerifyPanel onLogged={() => setRefreshKey((k) => k + 1)} />;
   }
+  if (tab === "Discounts") {
+    return <DiscountHistory refreshKey={refreshKey} />;
+  }
+  return <EstablishmentOverview refreshKey={refreshKey} setTab={setTab} />;
+}
+
+function EstablishmentOverview({ refreshKey, setTab }) {
+  const [summary, setSummary] = useState(null);
+  const [recent, setRecent] = useState(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    setError("");
+    Promise.all([api("/discounts/summary"), api("/discounts?page=0&size=5")])
+      .then(([s, r]) => {
+        setSummary(s);
+        setRecent(r.content);
+      })
+      .catch((err) => setError(err.message));
+  }, [refreshKey]);
+
+  const show = (v) => (summary ? v : "…");
 
   return (
     <>
       <div className="metric-grid">
+        <Metric label="Discounts today" value={show(summary?.transactionsToday)} note="Recorded since midnight" icon={WalletCards} />
+        <Metric label="Total discounts logged" value={show(summary?.totalTransactions)} note="All time" icon={FileCheck2} />
         <Metric
-          label="IDs verified"
-          value="86"
-          note="This month · sample"
+          label="Total discount given"
+          value={show(summary && peso(summary.totalDiscountGiven))}
+          note="Basis for tax-relief claims"
           icon={QrCode}
-        />
-        <Metric
-          label="Discount records"
-          value={discounts}
-          note="Recorded in this demo"
-          icon={WalletCards}
-        />
-        <Metric
-          label="Claims status"
-          value="Review"
-          note="Sample claim status"
-          icon={FileCheck2}
         />
       </div>
 
       <div className="content-card">
-        <span className="eyebrow">QUICK ACTIONS</span>
-        <h2>Manage senior discounts</h2>
-        <p className="muted">
-          Verify a customer's ID before recording an eligible discount.
-        </p>
-
-        <div className="action-row">
-          <button className="button primary" onClick={() => setVerified(true)}>
-            <QrCode size={17} /> Simulate ID verification
-          </button>
-          <button
-            className="button secondary"
-            onClick={() => setDiscounts(discounts + 1)}
-          >
-            <WalletCards size={17} /> Add sample discount record
+        <div className="card-heading">
+          <div>
+            <span className="eyebrow">RECENT DISCOUNTS</span>
+            <h2>Latest activity</h2>
+          </div>
+          <button className="button primary small" onClick={() => setTab("Verify ID")}>
+            <QrCode size={17} /> Verify an ID
           </button>
         </div>
-
-        {verified && (
-          <div className="verification-result">
-            <CheckCircle2 size={22} />
-            <div>
-              <b>Sample ID verified</b>
-              <p>Eligible registry status confirmed for demonstration.</p>
-            </div>
+        {error && <p className="form-error" role="alert">{error}</p>}
+        {!recent && !error && <p className="muted">Loading…</p>}
+        {recent && recent.length === 0 && (
+          <p className="muted">
+            No discounts recorded yet. Check a customer's ID, then record the discount you gave.
+          </p>
+        )}
+        {recent && recent.length > 0 && <DiscountTable rows={recent} />}
+        {recent && recent.length > 0 && (
+          <div className="action-row">
+            <button className="button secondary small" onClick={() => setTab("Discounts")}>
+              See all discounts
+            </button>
           </div>
         )}
       </div>
     </>
+  );
+}
+
+function DiscountTable({ rows }) {
+  return (
+    <div className="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>ID type</th>
+            <th>Category</th>
+            <th>Purchase</th>
+            <th>Discount</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id}>
+              <td>{formatDateTime(r.createdAt)}</td>
+              <td>{TYPE_LABEL[r.recordType]}</td>
+              <td>{CATEGORY_LABEL[r.category] ?? r.category}</td>
+              <td>{peso(r.purchaseAmount)}</td>
+              <td><b>{peso(r.discountAmount)}</b></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function DiscountHistory({ refreshKey }) {
+  const [page, setPage] = useState(0);
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    setError("");
+    api(`/discounts?page=${page}&size=10`).then(setData).catch((err) => setError(err.message));
+  }, [page, refreshKey]);
+
+  return (
+    <div className="content-card">
+      <span className="eyebrow">DISCOUNT LOG</span>
+      <h2>Your recorded discounts</h2>
+      <p className="muted">Newest first. Only discounts recorded by your establishment appear here.</p>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      {!data && !error && <p className="muted">Loading…</p>}
+      {data && data.content.length === 0 && <p className="muted">No discounts recorded yet.</p>}
+      {data && data.content.length > 0 && <DiscountTable rows={data.content} />}
+      {data && data.totalPages > 1 && (
+        <div className="pager">
+          <button className="button secondary small" disabled={page === 0} onClick={() => setPage(page - 1)}>
+            Previous
+          </button>
+          <span className="muted">Page {page + 1} of {data.totalPages}</span>
+          <button
+            className="button secondary small"
+            disabled={page + 1 >= data.totalPages}
+            onClick={() => setPage(page + 1)}
+          >
+            Next
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const VERIFY_MESSAGES = {
+  EXPIRED: ["warn", "This ID has expired.", "Do not apply a discount. The customer can renew it with their local office."],
+  NOT_ACTIVE: ["bad", "This ID is no longer active.", "It may have been revoked. Do not apply a discount."],
+  NOT_FOUND: ["bad", "No ID with this number was found.", "Check the number for typing mistakes. If it is correct, the ID may be fake. Do not apply a discount."],
+};
+
+function VerifyPanel({ onLogged }) {
+  const [cardNumber, setCardNumber] = useState("");
+  const [result, setResult] = useState(null);
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState("");
+  const [category, setCategory] = useState("MEDICINE");
+  const [amount, setAmount] = useState("");
+  const [logging, setLogging] = useState(false);
+  const [flash, setFlash] = useState("");
+
+  async function check(e) {
+    e.preventDefault();
+    setChecking(true);
+    setError("");
+    setFlash("");
+    setResult(null);
+    try {
+      setResult(await api("/id-verifications", { method: "POST", body: { cardNumber: cardNumber.trim() } }));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  const amountOk = /^\d{1,9}(\.\d{1,2})?$/.test(amount) && Number(amount) > 0;
+
+  async function record(e) {
+    e.preventDefault();
+    setLogging(true);
+    setError("");
+    try {
+      const saved = await api("/discounts", {
+        method: "POST",
+        body: { cardNumber: cardNumber.trim(), category, purchaseAmount: Number(amount) },
+      });
+      setFlash(`Recorded a ${peso(saved.discountAmount)} discount on a ${peso(saved.purchaseAmount)} purchase.`);
+      setResult(null);
+      setCardNumber("");
+      setAmount("");
+      onLogged();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLogging(false);
+    }
+  }
+
+  const valid = result?.outcome === "VALID";
+  const message = result && VERIFY_MESSAGES[result.outcome];
+
+  return (
+    <div className="content-card verify-card">
+      <span className="eyebrow">ID VERIFICATION</span>
+      <h2>Check an SC / PWD ID</h2>
+      <p className="muted">
+        Type the ID number shown on the customer's card. You will only see whether the ID is valid,
+        its type and, for Senior Citizen IDs, whether the age requirement is met.
+      </p>
+
+      {flash && (
+        <div className="demo-banner">
+          <span><BadgeCheck size={17} /> {flash}</span>
+          <button onClick={() => setFlash("")} aria-label="Dismiss">×</button>
+        </div>
+      )}
+
+      <form className="verify-input" onSubmit={check}>
+        <input
+          value={cardNumber}
+          onChange={(e) => { setCardNumber(e.target.value); setResult(null); }}
+          placeholder="e.g. SC-2026-12345678"
+          aria-label="ID number"
+          autoComplete="off"
+          maxLength={30}
+          required
+        />
+        <button className="button primary" disabled={checking || cardNumber.trim() === ""}>
+          <QrCode size={17} /> {checking ? "Checking..." : "Verify ID"}
+        </button>
+      </form>
+
+      {error && <p className="form-error" role="alert">{error}</p>}
+
+      {valid && (
+        <div className="verification-result" role="status">
+          <CheckCircle2 size={26} />
+          <div>
+            <b>Valid {TYPE_LABEL[result.recordType]} ID</b>
+            {result.recordType === "SC" && (
+              <p>{result.seniorAgeConfirmed ? "Age requirement (60 or older) confirmed." : "Age requirement not met."}</p>
+            )}
+            {result.recordType === "PWD" && <p>Registered PWD ID in good standing.</p>}
+            <p>Valid until {formatDate(result.validUntil)}.</p>
+            <small>Names, birth dates, addresses and disability details are never shown to establishments.</small>
+          </div>
+        </div>
+      )}
+
+      {message && (
+        <div className={`verification-result ${message[0]}`} role="alert">
+          <X size={26} />
+          <div>
+            <b>{message[1]}</b>
+            <p>{message[2]}</p>
+          </div>
+        </div>
+      )}
+
+      {valid && (
+        <form className="discount-form" onSubmit={record}>
+          <h3>Record the discount</h3>
+          <div className="form-grid">
+            <div>
+              <label className="field-label" htmlFor="category">What was sold</label>
+              <select id="category" value={category} onChange={(e) => setCategory(e.target.value)}>
+                {DISCOUNT_CATEGORIES.map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="field-label" htmlFor="amount">Purchase amount (₱, before discount)</label>
+              <input
+                id="amount"
+                inputMode="decimal"
+                placeholder="0.00"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value.trim())}
+                autoComplete="off"
+              />
+            </div>
+          </div>
+          {amountOk && (
+            <p className="discount-preview">
+              Discount to give (20%): <b>{peso(Number(amount) * DISCOUNT_RATE)}</b>
+              {" · "}Customer pays <b>{peso(Number(amount) * (1 - DISCOUNT_RATE))}</b>
+            </p>
+          )}
+          {amount !== "" && !amountOk && (
+            <p className="form-error">Enter an amount like 1250 or 1250.50 (up to 2 decimal places).</p>
+          )}
+          <div className="btn-row">
+            <button className="button primary" disabled={!amountOk || logging}>
+              <WalletCards size={17} /> {logging ? "Saving..." : "Record discount"}
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
   );
 }
 

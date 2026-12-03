@@ -2423,3 +2423,32 @@ img, svg, video { max-width: 100%; }
 .side-link.active:focus { background: var(--c-green); color: #fff; }
 .oversight-row span { color: #3f5448; }
 .oversight-row b { color: #12301f; }
+
+
+/* ===== Establishment: ID check result and discount form ===== */
+.verification-result.bad { background: #fdecea; border-color: #f0c4be; color: #a03a2d; }
+.verification-result.bad p { color: #7a2d24; }
+.verification-result.warn { background: #fff4de; border-color: #f0d9a6; color: #8a5300; }
+.verification-result.warn p { color: #6b4300; }
+.verification-result p { color: #1f4d3a; font-size: 17px; }
+.verification-result small { color: #3f5448; font-size: 15px; }
+.verification-result b { font-size: 20px; }
+
+.discount-form { margin-top: 26px; padding-top: 22px; border-top: 1px solid #d5ecdf; }
+.discount-form h3 { font-size: 22px; margin: 0 0 14px; }
+.discount-form select,
+.discount-form input {
+  width: 100%;
+  border: 1.5px solid #cfe0d4;
+  border-radius: 8px;
+  padding: 12px 14px;
+  font: inherit;
+  font-size: 17px;
+  background: #fff;
+}
+.discount-preview { margin: 14px 0 0; font-size: 18px; color: #1f4d3a; }
+.discount-form .btn-row { margin-top: 18px; }
+@media (max-width: 620px) {
+  .verify-input { flex-direction: column; }
+  .verify-input .button { width: 100%; justify-content: center; }
+}

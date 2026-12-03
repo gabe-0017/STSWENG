@@ -1,0 +1,59 @@
+package ph.civiccare.web.discount;
+
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.UUID;
+import ph.civiccare.domain.discount.DiscountCategory;
+import ph.civiccare.domain.discount.DiscountSummary;
+import ph.civiccare.domain.discount.DiscountTransaction;
+import ph.civiccare.domain.discount.VerificationOutcome;
+import ph.civiccare.domain.discount.VerificationResult;
+import ph.civiccare.domain.registration.RecordType;
+
+/** Request and response bodies for ID checks and discounts. */
+public final class DiscountDtos {
+
+    private DiscountDtos() {
+    }
+
+    public record VerifyIdRequest(@NotBlank @Size(max = 30) String cardNumber) {
+    }
+
+    /** Deliberately small: no name, birth date, address or disability. */
+    public record VerificationResponse(
+            VerificationOutcome outcome, RecordType recordType, Boolean seniorAgeConfirmed, LocalDate validUntil) {
+
+        static VerificationResponse from(VerificationResult r) {
+            return new VerificationResponse(r.outcome(), r.recordType(), r.seniorAgeConfirmed(), r.validUntil());
+        }
+    }
+
+    public record LogDiscountRequest(
+            @NotBlank @Size(max = 30) String cardNumber,
+            @NotNull DiscountCategory category,
+            @NotNull @DecimalMin("0.01") @Digits(integer = 9, fraction = 2) BigDecimal purchaseAmount) {
+    }
+
+    public record DiscountView(
+            UUID id, RecordType recordType, DiscountCategory category,
+            BigDecimal purchaseAmount, BigDecimal discountAmount, Instant createdAt) {
+
+        static DiscountView from(DiscountTransaction t) {
+            return new DiscountView(t.id(), t.recordType(), t.category(),
+                    t.purchaseAmount(), t.discountAmount(), t.createdAt());
+        }
+    }
+
+    public record DiscountSummaryView(long totalTransactions, long transactionsToday, BigDecimal totalDiscountGiven) {
+
+        static DiscountSummaryView from(DiscountSummary s) {
+            return new DiscountSummaryView(s.totalTransactions(), s.transactionsToday(), s.totalDiscountGiven());
+        }
+    }
+}
