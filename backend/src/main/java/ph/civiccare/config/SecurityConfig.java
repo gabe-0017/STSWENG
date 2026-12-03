@@ -52,7 +52,9 @@ public class SecurityConfig {
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         // The built React app (classpath:/static) is served by this same service:
                         // "/" is index.html, "/*.*" covers root files such as favicons, "/assets/**" the bundles.
+                        // HEAD too: uptime monitors (and some browsers) probe with HEAD instead of GET.
                         .requestMatchers(HttpMethod.GET, "/", "/*.*", "/assets/**").permitAll()
+                        .requestMatchers(HttpMethod.HEAD, "/", "/*.*", "/assets/**").permitAll()
                         .requestMatchers("/error").permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(rs -> rs.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())));
