@@ -5,11 +5,17 @@ import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import ph.civiccare.domain.account.UserAccount;
+import ph.civiccare.domain.account.UserAccountRepository;
 import ph.civiccare.domain.audit.AuditAction;
 import ph.civiccare.domain.audit.AuditTrail;
 import ph.civiccare.domain.common.Require;
@@ -28,13 +34,15 @@ public class DiscountService {
 
     private final IdVerificationService verification;
     private final DiscountTransactionRepository transactions;
+    private final UserAccountRepository accounts;
     private final AuditTrail audit;
     private final Clock clock;
 
     public DiscountService(IdVerificationService verification, DiscountTransactionRepository transactions,
-                           AuditTrail audit, Clock clock) {
+                           UserAccountRepository accounts, AuditTrail audit, Clock clock) {
         this.verification = verification;
         this.transactions = transactions;
+        this.accounts = accounts;
         this.audit = audit;
         this.clock = clock;
     }
@@ -68,6 +76,29 @@ public class DiscountService {
     @Transactional(readOnly = true)
     public Page<DiscountTransaction> list(UUID establishmentId, Pageable pageable) {
         return transactions.findByEstablishmentId(establishmentId, pageable);
+    }
+
+    /** A discount on a citizen's own ID, with the name of the establishment that gave it. */
+    public record CitizenDiscount(DiscountTransaction transaction, String establishmentName) {
+    }
+
+    /** The citizen's own discounts, so they can spot an entry they do not recognise. */
+    @Transactional(readOnly = true)
+    public Page<CitizenDiscount> listForCitizen(UUID accountId, Pageable pageable) {
+        Page<DiscountTransaction> page = transactions.findForCitizen(accountId, pageable);
+        Map<UUID, String> names = accounts
+                .findAllById(page.getContent().stream().map(DiscountTransaction::establishmentId).distinct().toList())
+                .stream().collect(Collectors.toMap(UserAccount::id, UserAccount::fullName));
+        List<CitizenDiscount> rows = page.getContent().stream()
+                .map(t -> new CitizenDiscount(t, names.getOrDefault(t.establishmentId(), "Establishment")))
+                .toList();
+        return new PageImpl<>(rows, pageable, page.getTotalElements());
+    }
+
+    @Transactional(readOnly = true)
+    public BigDecimal totalSavedForCitizen(UUID accountId) {
+        BigDecimal total = transactions.totalSavedForCitizen(accountId);
+        return total == null ? BigDecimal.ZERO.setScale(2) : total;
     }
 
     @Transactional(readOnly = true)

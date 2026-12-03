@@ -898,7 +898,7 @@ function RegisterPage({ setPage, onRegistered }) {
    ========================================================================== */
 
 function getTabsForRole(role) {
-  if (role === "citizen") return ["Overview", "My Digital ID"];
+  if (role === "citizen") return ["Overview", "My Digital ID", "My Discounts"];
   if (role === "lgu") return ["Overview", "Applications"];
   if (role === "establishment") return ["Overview", "Verify ID", "Discounts"];
   return ["Overview", "Registry", "Tax Claims"];
@@ -1061,6 +1061,8 @@ function CitizenContent({ tab, setTab, setPage, account }) {
       .catch((err) => setError(err.message));
   }
   useEffect(load, []);
+
+  if (tab === "My Discounts") return <CitizenDiscounts />;
 
   if (error) {
     return (
@@ -1383,10 +1385,10 @@ function ApplicationsPanel({ compact = false, refreshKey, onChanged, onSeeAll })
             <tbody>
               {data.content.map((r) => (
                 <tr key={r.id}>
-                  <td><b>{r.fullName}</b></td>
-                  <td>{TYPE_LABEL[r.recordType]}</td>
-                  <td>{formatDate(r.submittedAt)}</td>
-                  <td><StatusPill status={r.status} /></td>
+                  <td data-label="Applicant"><b>{r.fullName}</b></td>
+                  <td data-label="ID type">{TYPE_LABEL[r.recordType]}</td>
+                  <td data-label="Submitted">{formatDate(r.submittedAt)}</td>
+                  <td data-label="Status"><StatusPill status={r.status} /></td>
                   <td>
                     <button className="table-action" onClick={() => setOpenId(r.id)}>
                       {r.status === "SUBMITTED" ? "Review" : "View"}
@@ -1705,32 +1707,156 @@ function EstablishmentOverview({ refreshKey, setTab }) {
   );
 }
 
-function DiscountTable({ rows }) {
+function DiscountTable({ rows, showShop = false }) {
+  const [selected, setSelected] = useState(null);
   return (
-    <div className="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Date</th>
-            <th>ID type</th>
-            <th>Category</th>
-            <th>Purchase</th>
-            <th>Discount</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.id}>
-              <td>{formatDateTime(r.createdAt)}</td>
-              <td>{TYPE_LABEL[r.recordType]}</td>
-              <td>{CATEGORY_LABEL[r.category] ?? r.category}</td>
-              <td>{peso(r.purchaseAmount)}</td>
-              <td><b>{peso(r.discountAmount)}</b></td>
+    <>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Date</th>
+              {showShop && <th>Establishment</th>}
+              <th>ID type</th>
+              <th>Category</th>
+              <th>Purchase</th>
+              <th>Discount</th>
+              <th>Details</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id}>
+                <td data-label="Date">{formatDateTime(r.createdAt)}</td>
+                {showShop && <td data-label="Establishment">{r.establishmentName}</td>}
+                <td data-label="ID type">{TYPE_LABEL[r.recordType]}</td>
+                <td data-label="Category">{CATEGORY_LABEL[r.category] ?? r.category}</td>
+                <td data-label="Purchase">{peso(r.purchaseAmount)}</td>
+                <td data-label="Discount"><b>{peso(r.discountAmount)}</b></td>
+                <td>
+                  <button className="table-action" onClick={() => setSelected(r)}>View</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {selected && <DiscountDetailsDialog row={selected} onClose={() => setSelected(null)} />}
+    </>
+  );
+}
+
+function DiscountDetailsDialog({ row, onClose }) {
+  useEffect(() => {
+    const onKey = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const customerPays = Number(row.purchaseAmount) - Number(row.discountAmount);
+  const when = new Date(row.createdAt).toLocaleString("en-PH", { dateStyle: "long", timeStyle: "medium" });
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div
+        className="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="discount-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="card-heading">
+          <div>
+            <span className="eyebrow">DISCOUNT DETAILS</span>
+            <h2 id="discount-title">{CATEGORY_LABEL[row.category] ?? row.category}</h2>
+          </div>
+          <button className="icon-button" onClick={onClose} aria-label="Close">
+            <X size={18} />
+          </button>
+        </div>
+        <div className="detail-list">
+          <div className="oversight-row"><span>Date and time</span><b>{when}</b></div>
+          {row.establishmentName && (
+            <div className="oversight-row"><span>Establishment</span><b>{row.establishmentName}</b></div>
+          )}
+          <div className="oversight-row"><span>ID type</span><b>{TYPE_LABEL[row.recordType]}</b></div>
+          <div className="oversight-row"><span>Purchase amount</span><b>{peso(row.purchaseAmount)}</b></div>
+          <div className="oversight-row"><span>Discount rate</span><b>20%</b></div>
+          <div className="oversight-row"><span>Discount given</span><b>{peso(row.discountAmount)}</b></div>
+          <div className="oversight-row"><span>Amount paid</span><b>{peso(customerPays)}</b></div>
+          <div className="oversight-row"><span>Reference number</span><b className="ref-number">{row.id}</b></div>
+        </div>
+        <div className="btn-row">
+          <button className="button secondary" onClick={onClose}>Close</button>
+        </div>
+      </div>
     </div>
+  );
+}
+
+function CitizenDiscounts() {
+  const [page, setPage] = useState(0);
+  const [data, setData] = useState(null);
+  const [saved, setSaved] = useState(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    setError("");
+    Promise.all([api(`/me/discounts?page=${page}&size=10`), api("/me/discounts/summary")])
+      .then(([list, summary]) => {
+        setData(list);
+        setSaved(summary.totalSaved);
+      })
+      .catch((err) => setError(err.message));
+  }, [page]);
+
+  return (
+    <>
+      <div className="metric-grid">
+        <Metric
+          label="Total savings"
+          value={saved === null ? "…" : peso(saved)}
+          note="From discounts on your IDs"
+          icon={WalletCards}
+        />
+        <Metric
+          label="Discounts used"
+          value={data ? data.totalElements : "…"}
+          note="Recorded by establishments"
+          icon={FileCheck2}
+        />
+      </div>
+
+      <div className="content-card">
+        <span className="eyebrow">DISCOUNT HISTORY</span>
+        <h2>Discounts on your IDs</h2>
+        <p className="muted">
+          Every time a shop records a discount on your Senior Citizen or PWD ID, it appears here.
+          If you see one you do not recognise, tell your local office.
+        </p>
+        {error && <p className="form-error" role="alert">{error}</p>}
+        {!data && !error && <p className="muted">Loading…</p>}
+        {data && data.content.length === 0 && (
+          <p className="muted">No discounts recorded yet. Show your ID at a participating establishment.</p>
+        )}
+        {data && data.content.length > 0 && <DiscountTable rows={data.content} showShop />}
+        {data && data.totalPages > 1 && (
+          <div className="pager">
+            <button className="button secondary small" disabled={page === 0} onClick={() => setPage(page - 1)}>
+              Previous
+            </button>
+            <span className="muted">Page {page + 1} of {data.totalPages}</span>
+            <button
+              className="button secondary small"
+              disabled={page + 1 >= data.totalPages}
+              onClick={() => setPage(page + 1)}
+            >
+              Next
+            </button>
+          </div>
+        )}
+      </div>
+    </>
   );
 }
 

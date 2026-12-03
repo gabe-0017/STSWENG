@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
 import ph.civiccare.domain.discount.DiscountCategory;
+import ph.civiccare.domain.discount.DiscountService.CitizenDiscount;
 import ph.civiccare.domain.discount.DiscountSummary;
 import ph.civiccare.domain.discount.DiscountTransaction;
 import ph.civiccare.domain.discount.VerificationOutcome;
@@ -55,5 +56,20 @@ public final class DiscountDtos {
         static DiscountSummaryView from(DiscountSummary s) {
             return new DiscountSummaryView(s.totalTransactions(), s.transactionsToday(), s.totalDiscountGiven());
         }
+    }
+
+    /** What a citizen sees about a discount on their ID. */
+    public record CitizenDiscountView(
+            UUID id, RecordType recordType, DiscountCategory category, BigDecimal purchaseAmount,
+            BigDecimal discountAmount, Instant createdAt, String establishmentName) {
+
+        static CitizenDiscountView from(CitizenDiscount d) {
+            var t = d.transaction();
+            return new CitizenDiscountView(t.id(), t.recordType(), t.category(), t.purchaseAmount(),
+                    t.discountAmount(), t.createdAt(), d.establishmentName());
+        }
+    }
+
+    public record CitizenSavingsView(BigDecimal totalSaved) {
     }
 }

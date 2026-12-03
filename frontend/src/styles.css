@@ -2452,3 +2452,25 @@ img, svg, video { max-width: 100%; }
   .verify-input { flex-direction: column; }
   .verify-input .button { width: 100%; justify-content: center; }
 }
+
+
+/* ===== Discount details ===== */
+.ref-number { font-size: 14px; word-break: break-all; font-weight: 600; }
+
+
+@media (max-width: 760px) {
+  .table-wrap td[data-label] {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 14px;
+    text-align: right;
+  }
+  .table-wrap td[data-label]::before {
+    content: attr(data-label);
+    font-weight: 600;
+    color: #3f5448;
+    text-align: left;
+    flex-shrink: 0;
+  }
+}

@@ -20,4 +20,17 @@ public interface DiscountTransactionRepository extends JpaRepository<DiscountTra
     /** Null when the establishment has no transactions yet. */
     @Query("select sum(t.discountAmount) from DiscountTransaction t where t.establishmentId = :establishmentId")
     BigDecimal totalDiscountGiven(@Param("establishmentId") UUID establishmentId);
+
+    /** Discounts given to any ID that belongs to this citizen account, newest first (ordering is in the query). */
+    @Query(value = "select t from DiscountTransaction t where t.idCardId in "
+            + "(select c.id from IdCard c where c.registration.citizen.account.id = :accountId) "
+            + "order by t.createdAt desc",
+            countQuery = "select count(t) from DiscountTransaction t where t.idCardId in "
+            + "(select c.id from IdCard c where c.registration.citizen.account.id = :accountId)")
+    Page<DiscountTransaction> findForCitizen(@Param("accountId") UUID accountId, Pageable pageable);
+
+    /** Null when the citizen has no discounts yet. */
+    @Query("select sum(t.discountAmount) from DiscountTransaction t where t.idCardId in "
+            + "(select c.id from IdCard c where c.registration.citizen.account.id = :accountId)")
+    BigDecimal totalSavedForCitizen(@Param("accountId") UUID accountId);
 }

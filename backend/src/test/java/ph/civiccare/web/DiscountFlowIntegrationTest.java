@@ -179,6 +179,36 @@ class DiscountFlowIntegrationTest {
                 .andExpect(jsonPath("$.content", hasSize(0)));
     }
 
+    @Test
+    void citizenSeesDiscountsOnTheirOwnIdWithShopName() throws Exception {
+        String citizenToken = signUpAndLogin();
+        String registrationId = submitWith(citizenToken, seniorJson("1950-06-01", randomGovId()));
+        String cardNumber = approve(registrationId);
+
+        mvc.perform(withToken(post("/api/v1/discounts"), shopToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(discountJson(cardNumber, "MEDICINE", "1000.00")))
+                .andExpect(status().isCreated());
+
+        mvc.perform(withToken(get("/api/v1/me/discounts"), citizenToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].establishmentName").value("Test Botika"))
+                .andExpect(jsonPath("$.content[0].discountAmount").value(200.00))
+                .andExpect(jsonPath("$.content[0].category").value("MEDICINE"));
+
+        mvc.perform(withToken(get("/api/v1/me/discounts/summary"), citizenToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalSaved").value(200.00));
+
+        // Another citizen sees nothing, and shops cannot use the citizen endpoints
+        mvc.perform(withToken(get("/api/v1/me/discounts"), signUpAndLogin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(0)));
+        mvc.perform(withToken(get("/api/v1/me/discounts"), shopToken))
+                .andExpect(status().isForbidden());
+    }
+
     // ---- helpers -----------------------------------------------------------------------------
 
     private String approvedCard(String registrationJson) throws Exception {
@@ -186,7 +216,11 @@ class DiscountFlowIntegrationTest {
     }
 
     private String submit(String registrationJson) throws Exception {
-        String body = mvc.perform(withToken(post("/api/v1/registrations"), signUpAndLogin())
+        return submitWith(signUpAndLogin(), registrationJson);
+    }
+
+    private String submitWith(String citizenToken, String registrationJson) throws Exception {
+        String body = mvc.perform(withToken(post("/api/v1/registrations"), citizenToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(registrationJson))
                 .andExpect(status().isCreated())

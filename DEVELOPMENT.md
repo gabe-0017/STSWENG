@@ -81,6 +81,8 @@ curl -s "$B/registrations?status=SUBMITTED" -H "Authorization: Bearer $TOKEN"
 | `POST /api/v1/discounts` | ESTABLISHMENT | `{cardNumber, category, purchaseAmount}`; re-checks the ID on the server, stores a flat 20% discount |
 | `GET /api/v1/discounts?page=&size=` | ESTABLISHMENT | Own discount history, newest first |
 | `GET /api/v1/discounts/summary` | ESTABLISHMENT | `{totalTransactions, transactionsToday, totalDiscountGiven}` |
+| `GET /api/v1/me/discounts?page=&size=` | CITIZEN | Discounts recorded on the citizen's own IDs, newest first, with the establishment name |
+| `GET /api/v1/me/discounts/summary` | CITIZEN | `{totalSaved}` |
 
 Errors use RFC 7807 (`{title, status, detail}`; validation errors add `errors: {field: message}`).
 
