@@ -44,6 +44,10 @@ public class DiscountTransaction {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    /** The tax claim this discount was filed under, or null while it is still unclaimed. */
+    @Column(name = "claim_id")
+    private UUID claimId;
+
     @Version
     private Long version;
 
@@ -92,6 +96,21 @@ public class DiscountTransaction {
 
     public Instant createdAt() {
         return createdAt;
+    }
+
+    public UUID claimId() {
+        return claimId;
+    }
+
+    public void fileUnder(UUID claim) {
+        if (this.claimId != null) {
+            throw new IllegalStateException("Discount is already part of a claim");
+        }
+        this.claimId = Require.notNull(claim, "claim");
+    }
+
+    public void release() {
+        this.claimId = null;
     }
 
     @Override

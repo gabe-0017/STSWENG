@@ -1,0 +1,51 @@
+databaseChangeLog:
+  - changeSet:
+      id: 006-create-tax-claims
+      author: group019
+      comment: Tax-relief claims that establishments file for their discounts; reviewed by government admins
+      changes:
+        - createTable:
+            tableName: tax_claims
+            columns:
+              - column: { name: id, type: uuid, constraints: { primaryKey: true, nullable: false } }
+              - column:
+                  name: establishment_id
+                  type: uuid
+                  constraints: { nullable: false, foreignKeyName: fk_tax_claims_establishment, references: users(id) }
+              - column: { name: status, type: varchar(20), constraints: { nullable: false } }
+              - column: { name: transaction_count, type: int, constraints: { nullable: false } }
+              - column: { name: total_discount, type: "numeric(14,2)", constraints: { nullable: false } }
+              - column: { name: submitted_at, type: timestamp with time zone, constraints: { nullable: false } }
+              - column: { name: reviewed_at, type: timestamp with time zone }
+              - column:
+                  name: reviewed_by
+                  type: uuid
+                  constraints: { foreignKeyName: fk_tax_claims_reviewer, references: users(id) }
+              - column: { name: reason, type: varchar(500) }
+              - column: { name: version, type: bigint, constraints: { nullable: false } }
+        - createIndex:
+            tableName: tax_claims
+            indexName: ix_tax_claims_status_submitted
+            columns:
+              - column: { name: status }
+              - column: { name: submitted_at }
+        - createIndex:
+            tableName: tax_claims
+            indexName: ix_tax_claims_establishment_submitted
+            columns:
+              - column: { name: establishment_id }
+              - column: { name: submitted_at }
+        - addColumn:
+            tableName: discount_transactions
+            columns:
+              - column:
+                  name: claim_id
+                  type: uuid
+                  constraints: { foreignKeyName: fk_discounts_claim, references: tax_claims(id) }
+        - createIndex:
+            tableName: discount_transactions
+            indexName: ix_discounts_claim
+            columns:
+              - column: { name: claim_id }
+        - sql:
+            sql: ALTER TABLE tax_claims ENABLE ROW LEVEL SECURITY;

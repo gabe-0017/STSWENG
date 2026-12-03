@@ -29,4 +29,8 @@ public interface RegistrationRepository extends JpaRepository<Registration, UUID
 
     boolean existsByCitizenIdAndRecordTypeAndStatusIn(UUID citizenId, RecordType recordType,
                                                       Collection<RegistrationStatus> statuses);
+
+    long countByStatus(RegistrationStatus status);
+
+    long countByRecordTypeAndStatusIn(RecordType recordType, Collection<RegistrationStatus> statuses);
 }

@@ -9,3 +9,5 @@ databaseChangeLog:
       file: db/changelog/changes/004-enable-row-level-security.yaml
   - include:
       file: db/changelog/changes/005-discount-transactions.yaml
+  - include:
+      file: db/changelog/changes/006-tax-claims.yaml

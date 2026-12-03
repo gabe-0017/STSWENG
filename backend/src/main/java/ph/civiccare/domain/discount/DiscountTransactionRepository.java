@@ -2,6 +2,7 @@ package ph.civiccare.domain.discount;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -33,4 +34,12 @@ public interface DiscountTransactionRepository extends JpaRepository<DiscountTra
     @Query("select sum(t.discountAmount) from DiscountTransaction t where t.idCardId in "
             + "(select c.id from IdCard c where c.registration.citizen.account.id = :accountId)")
     BigDecimal totalSavedForCitizen(@Param("accountId") UUID accountId);
+
+    List<DiscountTransaction> findByEstablishmentIdAndClaimIdIsNull(UUID establishmentId);
+
+    List<DiscountTransaction> findByClaimId(UUID claimId);
+
+    /** Null when nothing has been logged anywhere yet. */
+    @Query("select sum(t.discountAmount) from DiscountTransaction t")
+    BigDecimal totalDiscountAllEstablishments();
 }

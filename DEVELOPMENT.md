@@ -83,6 +83,13 @@ curl -s "$B/registrations?status=SUBMITTED" -H "Authorization: Bearer $TOKEN"
 | `GET /api/v1/discounts/summary` | ESTABLISHMENT | `{totalTransactions, transactionsToday, totalDiscountGiven}` |
 | `GET /api/v1/me/discounts?page=&size=` | CITIZEN | Discounts recorded on the citizen's own IDs, newest first, with the establishment name |
 | `GET /api/v1/me/discounts/summary` | CITIZEN | `{totalSaved}` |
+| `GET /api/v1/tax-claims/unclaimed` | ESTABLISHMENT | `{count, totalDiscount}` of discounts not yet in a claim |
+| `POST /api/v1/tax-claims` | ESTABLISHMENT | Files all unclaimed discounts as one claim (400 if none) |
+| `GET /api/v1/tax-claims/mine?page=&size=` | ESTABLISHMENT | Own claims, newest first |
+| `GET /api/v1/tax-claims?status=&page=&size=` | GOV | Claim queue (pending oldest first) |
+| `POST /api/v1/tax-claims/{id}/approve` | GOV | 409 if not pending |
+| `POST /api/v1/tax-claims/{id}/reject` | GOV | `{reason}`; releases the discounts so the shop can refile |
+| `GET /api/v1/admin/overview` | GOV | Registry and claim totals only (no personal data) |
 
 Errors use RFC 7807 (`{title, status, detail}`; validation errors add `errors: {field: message}`).
 

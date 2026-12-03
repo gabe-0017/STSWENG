@@ -900,7 +900,7 @@ function RegisterPage({ setPage, onRegistered }) {
 function getTabsForRole(role) {
   if (role === "citizen") return ["Overview", "My Digital ID", "My Discounts"];
   if (role === "lgu") return ["Overview", "Applications"];
-  if (role === "establishment") return ["Overview", "Verify ID", "Discounts"];
+  if (role === "establishment") return ["Overview", "Verify ID", "Discounts", "Tax Claims"];
   return ["Overview", "Registry", "Tax Claims"];
 }
 
@@ -996,7 +996,7 @@ function Dashboard({ role, setPage, logout, notice, setNotice }) {
         )}
         {role === "lgu" && <LguContent tab={tab} setTab={selectTab} />}
         {role === "establishment" && <EstablishmentContent tab={tab} setTab={selectTab} />}
-        {role === "government" && <GovernmentContent tab={tab} />}
+        {role === "government" && <GovernmentContent tab={tab} setTab={selectTab} />}
       </section>
     </main>
   );
@@ -1297,8 +1297,8 @@ function LguContent({ tab, setTab }) {
   );
 }
 
-function ApplicationsPanel({ compact = false, refreshKey, onChanged, onSeeAll }) {
-  const [filter, setFilter] = useState("SUBMITTED");
+function ApplicationsPanel({ compact = false, readOnly = false, refreshKey, onChanged, onSeeAll }) {
+  const [filter, setFilter] = useState(readOnly ? "APPROVED" : "SUBMITTED");
   const [page, setPage] = useState(0);
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -1328,8 +1328,8 @@ function ApplicationsPanel({ compact = false, refreshKey, onChanged, onSeeAll })
     <div className="content-card">
       <div className="card-heading">
         <div>
-          <span className="eyebrow">REGISTRATION QUEUE</span>
-          <h2>{compact ? "Next in the queue" : "Applications"}</h2>
+          <span className="eyebrow">{readOnly ? "NATIONAL REGISTRY" : "REGISTRATION QUEUE"}</span>
+          <h2>{readOnly ? "Registered IDs" : compact ? "Next in the queue" : "Applications"}</h2>
         </div>
         {compact && (
           <button className="button secondary small" onClick={onSeeAll}>
@@ -1420,6 +1420,7 @@ function ApplicationsPanel({ compact = false, refreshKey, onChanged, onSeeAll })
       {openId && (
         <ReviewDialog
           id={openId}
+          readOnly={readOnly}
           onClose={() => setOpenId(null)}
           onDone={(message) => {
             setOpenId(null);
@@ -1433,7 +1434,7 @@ function ApplicationsPanel({ compact = false, refreshKey, onChanged, onSeeAll })
   );
 }
 
-function ReviewDialog({ id, onClose, onDone }) {
+function ReviewDialog({ id, readOnly = false, onClose, onDone }) {
   const [detail, setDetail] = useState(null);
   const [error, setError] = useState("");
   const [mode, setMode] = useState(null); // "reject" | "revoke" | null
@@ -1466,7 +1467,7 @@ function ReviewDialog({ id, onClose, onDone }) {
     }
   }
 
-  const canDecide = detail?.status === "SUBMITTED";
+  const canDecide = !readOnly && detail?.status === "SUBMITTED";
   const canRevoke = detail && (detail.status === "APPROVED" || detail.status === "AMENDED");
 
   return (
@@ -1643,6 +1644,9 @@ function EstablishmentContent({ tab, setTab }) {
   }
   if (tab === "Discounts") {
     return <DiscountHistory refreshKey={refreshKey} />;
+  }
+  if (tab === "Tax Claims") {
+    return <ShopTaxClaims />;
   }
   return <EstablishmentOverview refreshKey={refreshKey} setTab={setTab} />;
 }
@@ -2061,58 +2065,389 @@ function VerifyPanel({ onLogged }) {
    Dashboard content: Government agency
    ========================================================================== */
 
-function GovernmentContent({ tab }) {
-  const heading =
-    tab === "Tax Claims"
-      ? "Tax claim monitoring"
-      : tab === "Registry"
-      ? "Registry overview"
-      : "System activity";
+function GovernmentContent({ tab, setTab }) {
+  if (tab === "Registry") return <ApplicationsPanel readOnly refreshKey={0} onChanged={() => {}} />;
+  if (tab === "Tax Claims") return <AdminClaims />;
+  return <AdminOverview setTab={setTab} />;
+}
+
+function AdminOverview({ setTab }) {
+  const [stats, setStats] = useState(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    api("/admin/overview").then(setStats).catch((err) => setError(err.message));
+  }, []);
+
+  const show = (v) => (stats ? v : "…");
+  const rows = stats && [
+    ["Active Senior Citizen IDs", stats.activeSeniorIds],
+    ["Active PWD IDs", stats.activePwdIds],
+    ["Registrations waiting for review", stats.pendingRegistrations],
+    ["Registrations not approved", stats.rejectedRegistrations],
+    ["IDs revoked", stats.revokedRegistrations],
+    ["Discounts logged by establishments", stats.discountsLogged],
+    ["Total discount given", peso(stats.totalDiscountGiven)],
+    ["Tax claims approved", `${stats.claimsApproved} (${peso(stats.approvedClaimsTotal)})`],
+  ];
 
   return (
     <>
       <div className="metric-grid">
         <Metric
-          label="Registered seniors"
-          value="1,248"
-          note="Illustrative total"
+          label="Active IDs"
+          value={show(stats && stats.activeSeniorIds + stats.activePwdIds)}
+          note="Senior Citizen and PWD"
           icon={Users}
         />
-        <Metric
-          label="Participating establishments"
-          value="86"
-          note="Illustrative total"
-          icon={Store}
-        />
-        <Metric
-          label="Claims for review"
-          value="17"
-          note="Sample submissions"
-          icon={FileCheck2}
-        />
+        <Metric label="Establishments" value={show(stats?.establishments)} note="Registered accounts" icon={Store} />
+        <Metric label="Claims for review" value={show(stats?.claimsAwaitingReview)} note="Waiting for a decision" icon={FileCheck2} />
       </div>
 
       <div className="content-card">
-        <span className="eyebrow">OVERSIGHT</span>
-        <h2>{heading}</h2>
-        
+        <div className="card-heading">
+          <div>
+            <span className="eyebrow">OVERSIGHT</span>
+            <h2>System activity</h2>
+          </div>
+          <button className="button primary small" onClick={() => setTab("Tax Claims")}>
+            <FileCheck2 size={17} /> Review claims
+          </button>
+        </div>
+        <p className="muted">Totals only. Personal and disability details never appear on this page.</p>
+        {error && <p className="form-error" role="alert">{error}</p>}
+        {!stats && !error && <p className="muted">Loading…</p>}
+        {rows && rows.map(([label, value]) => (
+          <div className="oversight-row" key={label}>
+            <span>{label}</span>
+            <b>{value}</b>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
 
-        <div className="oversight-row">
-          <span>Registration records</span>
-          <b>1,248</b>
+const CLAIM_FILTERS = [
+  ["SUBMITTED", "Pending"],
+  ["APPROVED", "Approved"],
+  ["REJECTED", "Not approved"],
+  ["ALL", "All"],
+];
+
+function AdminClaims() {
+  const [filter, setFilter] = useState("SUBMITTED");
+  const [page, setPage] = useState(0);
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  const [open, setOpen] = useState(null);
+  const [flash, setFlash] = useState("");
+
+  function load() {
+    setError("");
+    const params = new URLSearchParams({ page, size: 10 });
+    if (filter !== "ALL") params.set("status", filter);
+    api(`/tax-claims?${params}`).then(setData).catch((err) => setError(err.message));
+  }
+  useEffect(load, [filter, page]);
+
+  return (
+    <div className="content-card">
+      <span className="eyebrow">TAX RELIEF</span>
+      <h2>Tax claims</h2>
+      <p className="muted">
+        Establishments claim back the discounts they gave to Senior Citizens and PWDs. Approve a claim
+        once you are satisfied with it, or reject it with a reason so the shop can fix and refile.
+      </p>
+
+      <div className="filter-chips" role="group" aria-label="Filter by status">
+        {CLAIM_FILTERS.map(([value, label]) => (
+          <button
+            key={value}
+            className={filter === value ? "chip active" : "chip"}
+            onClick={() => { setFilter(value); setPage(0); setFlash(""); }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {flash && (
+        <div className="demo-banner">
+          <span><BadgeCheck size={17} /> {flash}</span>
+          <button onClick={() => setFlash("")} aria-label="Dismiss">×</button>
         </div>
-        <div className="oversight-row">
-          <span>Discount transactions logged</span>
-          <b>3,620</b>
+      )}
+      {error && <p className="form-error" role="alert">{error}</p>}
+      {!data && !error && <p className="muted">Loading claims…</p>}
+      {data && data.content.length === 0 && (
+        <p className="muted">
+          {filter === "SUBMITTED" ? "No claims are waiting for review." : "No claims match this filter."}
+        </p>
+      )}
+
+      {data && data.content.length > 0 && (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Establishment</th>
+                <th>Submitted</th>
+                <th>Discounts</th>
+                <th>Total claimed</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.content.map((c) => (
+                <tr key={c.id}>
+                  <td data-label="Establishment"><b>{c.establishmentName}</b></td>
+                  <td data-label="Submitted">{formatDate(c.submittedAt)}</td>
+                  <td data-label="Discounts">{c.transactionCount}</td>
+                  <td data-label="Total claimed"><b>{peso(c.totalDiscount)}</b></td>
+                  <td data-label="Status"><StatusPill status={c.status} /></td>
+                  <td>
+                    <button className="table-action" onClick={() => setOpen(c)}>
+                      {c.status === "SUBMITTED" ? "Review" : "View"}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-        <div className="oversight-row">
-          <span>Claims awaiting review</span>
-          <b>17</b>
+      )}
+
+      {data && data.totalPages > 1 && (
+        <div className="pager">
+          <button className="button secondary small" disabled={page === 0} onClick={() => setPage(page - 1)}>
+            Previous
+          </button>
+          <span className="muted">Page {page + 1} of {data.totalPages}</span>
+          <button
+            className="button secondary small"
+            disabled={page + 1 >= data.totalPages}
+            onClick={() => setPage(page + 1)}
+          >
+            Next
+          </button>
         </div>
-        <div className="oversight-row">
-          <span>Duplicate flags for investigation</span>
-          <b>3</b>
+      )}
+
+      {open && (
+        <ClaimDialog
+          claim={open}
+          onClose={() => setOpen(null)}
+          onDone={(message) => {
+            setOpen(null);
+            setFlash(message);
+            load();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function ClaimDialog({ claim, onClose, onDone }) {
+  const [mode, setMode] = useState(null); // "reject" | null
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const onKey = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  async function act(kind) {
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/tax-claims/${claim.id}/${kind}`, {
+        method: "POST",
+        body: kind === "approve" ? undefined : { reason: reason.trim() },
+      });
+      onDone(`${kind === "approve" ? "Approved" : "Rejected"} the claim from ${claim.establishmentName}.`);
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="claim-title" onClick={(e) => e.stopPropagation()}>
+        <div className="card-heading">
+          <div>
+            <span className="eyebrow">TAX CLAIM</span>
+            <h2 id="claim-title">{claim.establishmentName}</h2>
+          </div>
+          <button className="icon-button" onClick={onClose} aria-label="Close"><X size={18} /></button>
         </div>
+        <div className="detail-list">
+          <div className="oversight-row"><span>Status</span><StatusPill status={claim.status} /></div>
+          <div className="oversight-row"><span>Submitted</span><b>{formatDateTime(claim.submittedAt)}</b></div>
+          <div className="oversight-row"><span>Discounts included</span><b>{claim.transactionCount}</b></div>
+          <div className="oversight-row"><span>Total claimed</span><b>{peso(claim.totalDiscount)}</b></div>
+          {claim.reviewedAt && (
+            <div className="oversight-row"><span>Reviewed</span><b>{formatDateTime(claim.reviewedAt)}</b></div>
+          )}
+          {claim.reason && <div className="oversight-row"><span>Reason</span><b>{claim.reason}</b></div>}
+        </div>
+
+        {mode === "reject" && (
+          <div>
+            <label className="field-label" htmlFor="claim-reason">Reason for rejecting (the shop will see this)</label>
+            <textarea id="claim-reason" rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} autoFocus />
+          </div>
+        )}
+        {error && <p className="form-error" role="alert">{error}</p>}
+
+        {claim.status === "SUBMITTED" && (
+          <div className="btn-row">
+            {!mode && (
+              <>
+                <button className="button primary" disabled={busy} onClick={() => act("approve")}>
+                  {busy ? "Approving..." : "Approve claim"}
+                </button>
+                <button className="button danger" disabled={busy} onClick={() => setMode("reject")}>Reject…</button>
+              </>
+            )}
+            {mode === "reject" && (
+              <>
+                <button className="button danger solid" disabled={busy || reason.trim() === ""} onClick={() => act("reject")}>
+                  {busy ? "Saving..." : "Confirm rejection"}
+                </button>
+                <button className="button secondary" disabled={busy} onClick={() => { setMode(null); setReason(""); setError(""); }}>
+                  Cancel
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ShopTaxClaims() {
+  const [unclaimed, setUnclaimed] = useState(null);
+  const [claims, setClaims] = useState(null);
+  const [error, setError] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [flash, setFlash] = useState("");
+
+  function load() {
+    setError("");
+    Promise.all([api("/tax-claims/unclaimed"), api("/tax-claims/mine?page=0&size=20")])
+      .then(([u, c]) => {
+        setUnclaimed(u);
+        setClaims(c.content);
+      })
+      .catch((err) => setError(err.message));
+  }
+  useEffect(load, []);
+
+  async function file() {
+    setBusy(true);
+    setError("");
+    try {
+      const claim = await api("/tax-claims", { method: "POST" });
+      setFlash(`Filed a claim for ${claim.transactionCount} discounts totaling ${peso(claim.totalDiscount)}.`);
+      setConfirming(false);
+      load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <div className="content-card">
+        <span className="eyebrow">TAX RELIEF</span>
+        <h2>Claim your discounts</h2>
+        <p className="muted">
+          Discounts you gave to Senior Citizens and PWDs can be claimed as tax relief. Filing a claim
+          sends all of your unclaimed discounts to the government for review.
+        </p>
+
+        {flash && (
+          <div className="demo-banner">
+            <span><BadgeCheck size={17} /> {flash}</span>
+            <button onClick={() => setFlash("")} aria-label="Dismiss">×</button>
+          </div>
+        )}
+        {error && <p className="form-error" role="alert">{error}</p>}
+
+        {unclaimed && (
+          <p className="discount-preview">
+            Ready to claim: <b>{unclaimed.count}</b> discount{unclaimed.count === 1 ? "" : "s"} totaling{" "}
+            <b>{peso(unclaimed.totalDiscount)}</b>
+          </p>
+        )}
+
+        <div className="btn-row">
+          {!confirming && (
+            <button
+              className="button primary"
+              disabled={!unclaimed || unclaimed.count === 0}
+              onClick={() => setConfirming(true)}
+            >
+              <FileCheck2 size={17} /> File tax claim
+            </button>
+          )}
+          {confirming && (
+            <>
+              <button className="button primary" disabled={busy} onClick={file}>
+                {busy ? "Filing..." : `Confirm: claim ${peso(unclaimed.totalDiscount)}`}
+              </button>
+              <button className="button secondary" disabled={busy} onClick={() => setConfirming(false)}>
+                Cancel
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className="content-card">
+        <span className="eyebrow">CLAIM HISTORY</span>
+        <h2>Your claims</h2>
+        {!claims && !error && <p className="muted">Loading…</p>}
+        {claims && claims.length === 0 && <p className="muted">You have not filed any claims yet.</p>}
+        {claims && claims.length > 0 && (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Submitted</th>
+                  <th>Discounts</th>
+                  <th>Total claimed</th>
+                  <th>Status</th>
+                  <th>Note</th>
+                </tr>
+              </thead>
+              <tbody>
+                {claims.map((c) => (
+                  <tr key={c.id}>
+                    <td data-label="Submitted">{formatDate(c.submittedAt)}</td>
+                    <td data-label="Discounts">{c.transactionCount}</td>
+                    <td data-label="Total claimed"><b>{peso(c.totalDiscount)}</b></td>
+                    <td data-label="Status"><StatusPill status={c.status} /></td>
+                    <td data-label="Note">
+                      {c.status === "REJECTED" ? `Rejected: ${c.reason}. The discounts can be filed again.` : "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </>
   );
