@@ -76,14 +76,29 @@ function pageFromHash() {
   return PAGES.includes(name) ? name : "home";
 }
 
-const TEXT_SCALES = [1, 1.15, 1.3, 1.5];
+const DESKTOP_SCALES = [1, 1.15, 1.3, 1.5];
+// Phones start a little smaller (the site felt cramped); A+ still goes up to 1.3 for poor eyesight.
+const PHONE_SCALES = [0.88, 1, 1.15, 1.3];
+const PHONE_QUERY = "(max-width: 620px)";
+
+function useIsPhone() {
+  const [phone, setPhone] = useState(() => window.matchMedia(PHONE_QUERY).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(PHONE_QUERY);
+    const onChange = () => setPhone(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+  return phone;
+}
 
 /* Floating "A- A+" control: zooms the whole site and remembers the choice. */
 function TextSizeControl() {
+  const TEXT_SCALES = useIsPhone() ? PHONE_SCALES : DESKTOP_SCALES;
   const [level, setLevel] = useState(() => {
     try {
       const saved = Number(localStorage.getItem("ccid:textLevel"));
-      return saved >= 0 && saved < TEXT_SCALES.length ? saved : 0;
+      return saved >= 0 && saved < DESKTOP_SCALES.length ? saved : 0;
     } catch {
       return 0;
     }
@@ -96,7 +111,7 @@ function TextSizeControl() {
     } catch {
       /* storage unavailable: the choice just won't be remembered */
     }
-  }, [level]);
+  }, [level, TEXT_SCALES]);
 
   return (
     <div className="text-size" role="group" aria-label="Text size">
@@ -124,10 +139,14 @@ function App() {
   const page = routePage === "dashboard" && !getSession() ? "login" : routePage;
   const pendingSection = useRef(null);
 
-  function setPage(next) {
+  // replace = true swaps the current history entry instead of adding one. Logging in and out use it,
+  // so Back/Forward never walk through the login page or a dashboard that is no longer yours.
+  function setPage(next, replace = false) {
     const hash = next === "home" ? "#/" : `#/${next}`;
     if (window.location.hash === hash || (next === "home" && !window.location.hash)) {
       setRoutePage(next);
+    } else if (replace) {
+      window.location.replace(hash);
     } else {
       window.location.hash = hash;
     }
@@ -137,6 +156,22 @@ function App() {
     const onHashChange = () => setRoutePage(pageFromHash());
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
+  // Keep the address bar honest: no session means no dashboard, and a logged-in user has no use for
+  // the login page (Back from the dashboard used to land there).
+  useEffect(() => {
+    if (routePage === "dashboard" && !getSession()) setPage("login", true);
+    if (routePage === "login" && getSession()) setPage("dashboard", true);
+  }, [routePage]);
+
+  // If the browser restores an old dashboard from its back/forward cache after logout, reload it.
+  useEffect(() => {
+    const onShow = (e) => {
+      if (e.persisted && !getSession() && window.location.hash.includes("dashboard")) window.location.reload();
+    };
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
   }, []);
 
   // Every page change starts at the top, unless a section link asked for a section.
@@ -169,6 +204,7 @@ function App() {
   const [role, setRole] = useState(() => ROLE_MAP[getSession()?.role] ?? "citizen");
   const [mobileMenu, setMobileMenu] = useState(false);
   const [notice, setNotice] = useState("");
+  const [loginMessage, setLoginMessage] = useState("");
 
   function openLogin(selectedRole = role) {
     setRole(selectedRole);
@@ -182,19 +218,36 @@ function App() {
       method: "POST", body: { email, password }, auth: false,
     });
     saveSession(session);
+    setLoginMessage("");
     setRole(ROLE_MAP[session.role]);
-    setPage("dashboard");
+    setPage("dashboard", true);
   }
 
   function logout() {
     clearSession();
-    setPage("home");
+    setPage("home", true);
   }
 
+  // The server said 401 or the token ran out: send the person to the login page with an explanation.
   useEffect(() => {
-    window.addEventListener("ccid:logout", logout);
-    return () => window.removeEventListener("ccid:logout", logout);
+    function onExpired() {
+      clearSession();
+      setLoginMessage("Your session ended for your safety. Please log in again.");
+      setPage("login", true);
+    }
+    window.addEventListener("ccid:logout", onExpired);
+    return () => window.removeEventListener("ccid:logout", onExpired);
   }, []);
+
+  // Log out by itself when the token runs out, even if the person just left the tab open.
+  useEffect(() => {
+    if (page !== "dashboard") return undefined;
+    const expiresAt = getSession()?.expiresAt;
+    if (!expiresAt) return undefined;
+    const ms = new Date(expiresAt).getTime() - Date.now();
+    const timer = setTimeout(() => window.dispatchEvent(new Event("ccid:logout")), Math.min(Math.max(ms, 0), 2 ** 31 - 1)); // setTimeout cannot take longer than ~24 days
+    return () => clearTimeout(timer);
+  }, [page]);
 
   return (
     <div className="app-shell">
@@ -225,18 +278,29 @@ function App() {
           <button onClick={goHome}>Home</button>
           <button onClick={() => goSection("how-it-works")}>How it works</button>
           <button onClick={() => goSection("about")}>About</button>
-          <button
-            className="nav-signup"
-            onClick={() => { setMobileMenu(false); setPage("register"); }}
-          >
-            Sign up
-          </button>
-          <button
-            className="nav-login"
-            onClick={() => { setMobileMenu(false); openLogin(); }}
-          >
-            Log in <ArrowRight size={16} />
-          </button>
+          {getSession() ? (
+            <button
+              className="nav-login"
+              onClick={() => { setMobileMenu(false); setPage("dashboard"); }}
+            >
+              My dashboard <ArrowRight size={16} />
+            </button>
+          ) : (
+            <>
+              <button
+                className="nav-signup"
+                onClick={() => { setMobileMenu(false); setPage("register"); }}
+              >
+                Sign up
+              </button>
+              <button
+                className="nav-login"
+                onClick={() => { setMobileMenu(false); openLogin(); }}
+              >
+                Log in <ArrowRight size={16} />
+              </button>
+            </>
+          )}
         </nav>
       </header>
       )}
@@ -248,6 +312,7 @@ function App() {
         <LoginPage
           handleLogin={handleLogin}
           setPage={setPage}
+          message={loginMessage}
         />
       )}
       {page === "forgot-password" && <ForgotPasswordPage setPage={setPage} />}
@@ -257,7 +322,7 @@ function App() {
           setPage={setPage}
           onRegistered={() => {
             setRole("citizen");
-            setPage("dashboard");
+            setPage("dashboard", true);
           }}
         />
       )}
@@ -537,7 +602,7 @@ function Step({ number, icon: Icon, title, text }) {
    Login page
    ========================================================================== */
 
-function LoginPage({ handleLogin, setPage }) {
+function LoginPage({ handleLogin, setPage, message }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [formError, setFormError] = useState("");
@@ -619,6 +684,7 @@ function LoginPage({ handleLogin, setPage }) {
             onChange={(e) => setPassword(e.target.value)}
           />
 
+          {message && !formError && <p className="form-ok" role="status">{message}</p>}
           {formError && (
             <p className="form-error" role="alert">{formError}</p>
           )}
@@ -833,8 +899,15 @@ function RegisterPage({ setPage, onRegistered }) {
     return (e) => setForm({ ...form, [name]: e.target.value });
   }
 
-  async function handleSubmit(e) {
+  const [confirmSubmit, setConfirmSubmit] = useState(false);
+
+  function askSubmit(e) {
     e.preventDefault();
+    setConfirmSubmit(true);
+  }
+
+  async function handleSubmit() {
+    setConfirmSubmit(false);
     setFormError("");
     setFieldErrors({});
     setLoading(true);
@@ -910,7 +983,7 @@ function RegisterPage({ setPage, onRegistered }) {
             </button>
           </div>
         ) : (
-          <form onSubmit={handleSubmit}>
+          <form onSubmit={askSubmit}>
             <label className="field-label">Registration type</label>
 
             <div className="role-options">
@@ -1027,6 +1100,21 @@ function RegisterPage({ setPage, onRegistered }) {
               Demo environment: use made-up details only. Your government ID number is
               scrambled and never stored as typed.
             </p>
+          
+            {confirmSubmit && (
+              <ConfirmDialog
+                title="Submit your application?"
+                confirmLabel="Yes, submit"
+                onConfirm={handleSubmit}
+                onCancel={() => setConfirmSubmit(false)}
+              >
+                <p>
+                  Your local office will review a {registrationType === "pwd" ? "PWD" : "Senior Citizen"} ID
+                  application for <b>{form.fullName || "you"}</b>. Please check that your name, birth date and
+                  ID number are correct.
+                </p>
+              </ConfirmDialog>
+            )}
           </form>
         )}
       </div>
@@ -1037,6 +1125,57 @@ function RegisterPage({ setPage, onRegistered }) {
 /* ==========================================================================
    Dashboard
    ========================================================================== */
+
+/* One "Are you sure?" box used everywhere, so every confirmation looks and behaves the same. */
+function ConfirmDialog({ title, children, confirmLabel = "Confirm", danger = false, busy = false, onConfirm, onCancel }) {
+  useEffect(() => {
+    // Capture phase + stopPropagation: Esc closes only this box, not the dialog underneath it.
+    const onKey = (e) => {
+      if (e.key === "Escape") { e.stopPropagation(); onCancel(); }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [onCancel]);
+
+  return (
+    <div className="modal-backdrop confirm-backdrop" onClick={busy ? undefined : onCancel}>
+      <div className="modal confirm-modal" role="alertdialog" aria-modal="true"
+        aria-labelledby="confirm-title" onClick={(e) => e.stopPropagation()}>
+        <h2 id="confirm-title">{title}</h2>
+        <div className="confirm-body">{children}</div>
+        <div className="btn-row">
+          <button type="button" className={danger ? "button danger solid" : "button primary"} disabled={busy} onClick={onConfirm} autoFocus>
+            {busy ? "Please wait…" : confirmLabel}
+          </button>
+          <button type="button" className="button secondary" disabled={busy} onClick={onCancel}>Cancel</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const TAB_SUBTITLES = {
+  citizen: {
+    "Overview": "Your applications and IDs at a glance.",
+    "My Digital ID": "Show this ID when you buy something. Keep it private.",
+    "My Discounts": "Every discount a shop has recorded on your IDs.",
+  },
+  lgu: {
+    "Overview": "What needs your attention today.",
+    "Applications": "Review and decide on registrations from your area.",
+  },
+  establishment: {
+    "Overview": "Today's discounts and your tax-relief total.",
+    "Verify ID": "Check a customer's ID, then record the discount.",
+    "Discounts": "Everything your shop has recorded.",
+    "Tax Claims": "Claim back the discounts you have given.",
+  },
+  government: {
+    "Overview": "Nationwide totals. No personal details.",
+    "Registry": "Every registration and its status (view only).",
+    "Tax Claims": "Review the claims shops have filed.",
+  },
+};
 
 function getTabsForRole(role) {
   if (role === "citizen") return ["Overview", "My Digital ID", "My Discounts"];
@@ -1054,6 +1193,8 @@ function getTabIcon(tab, index) {
 
 function Dashboard({ role, setPage, logout, notice, setNotice }) {
   const [tab, setTab] = useState("Overview");
+  const [menuOpen, setMenuOpen] = useState(false); // phone burger menu
+  const [askLogout, setAskLogout] = useState(false);
 
   const selected = roles.find((r) => r.id === role) || roles[0];
   const tabs = getTabsForRole(role);
@@ -1067,17 +1208,31 @@ function Dashboard({ role, setPage, logout, notice, setNotice }) {
 
   function selectTab(name) {
     setTab(name);
+    setMenuOpen(false);
+    window.scrollTo(0, 0);
   }
 
   return (
     <main className="dashboard-layout">
       {/* Sidebar */}
-      <aside className="sidebar">
-        <div className="sidebar-brand">
-          <span className="brand-mark logo-text">CC</span>
-          <b>CivicCareID</b>
+      <aside className={menuOpen ? "sidebar menu-open" : "sidebar"}>
+        <div className="sidebar-head">
+          <div className="sidebar-brand">
+            <span className="brand-mark logo-text">CC</span>
+            <b>CivicCareID</b>
+          </div>
+          <button
+            className="dash-toggle"
+            onClick={() => setMenuOpen(!menuOpen)}
+            aria-label="Toggle menu"
+            aria-expanded={menuOpen}
+          >
+            <span className="dash-toggle-label">{tab}</span>
+            {menuOpen ? <X /> : <Menu />}
+          </button>
         </div>
 
+        <div className="sidebar-menu">
         <div className="sidebar-label">WORKSPACE</div>
         {tabs.map((t, i) => (
           <button
@@ -1097,11 +1252,23 @@ function Dashboard({ role, setPage, logout, notice, setNotice }) {
               <small>{selected.label}</small>
             </div>
           </div>
-          <button className="side-link" onClick={logout}>
+          <button className="side-link" onClick={() => setAskLogout(true)}>
             <LogIn size={17} /> Log out
           </button>
         </div>
+        </div>
       </aside>
+
+      {askLogout && (
+        <ConfirmDialog
+          title="Log out?"
+          confirmLabel="Log out"
+          onConfirm={logout}
+          onCancel={() => setAskLogout(false)}
+        >
+          <p>You will need to log in again to see your dashboard.</p>
+        </ConfirmDialog>
+      )}
 
       {/* Main content */}
       <section className="dashboard-main">
@@ -1110,7 +1277,7 @@ function Dashboard({ role, setPage, logout, notice, setNotice }) {
             <span className="eyebrow">CIVICCAREID PH / WORKSPACE</span>
             <h1>{tab}</h1>
             <p className="muted">
-              Welcome back. Here's what's happening in your portal.
+              {TAB_SUBTITLES[role]?.[tab] ?? "Welcome back."}
             </p>
           </div>
           <div className="dash-user">
@@ -1470,11 +1637,11 @@ function ApplicationsPanel({ compact = false, readOnly = false, refreshKey, onCh
       <div className="card-heading">
         <div>
           <span className="eyebrow">{readOnly ? "NATIONAL REGISTRY" : "REGISTRATION QUEUE"}</span>
-          <h2>{readOnly ? "Registered IDs" : compact ? "Next in the queue" : "Applications"}</h2>
+          <h2>{readOnly ? "Registered IDs" : compact ? "Waiting for your review" : "Applications"}</h2>
         </div>
         {compact && (
           <button className="button secondary small" onClick={onSeeAll}>
-            See all applications
+            All applications
           </button>
         )}
       </div>
@@ -1506,7 +1673,7 @@ function ApplicationsPanel({ compact = false, readOnly = false, refreshKey, onCh
       {data && data.content.length === 0 && (
         <p className="muted">
           {filter === "SUBMITTED"
-            ? "All caught up. No applications are waiting for review."
+            ? (readOnly ? "Nothing is waiting for review right now." : "All caught up. No applications are waiting for review.")
             : "No applications match this filter."}
         </p>
       )}
@@ -1532,7 +1699,7 @@ function ApplicationsPanel({ compact = false, readOnly = false, refreshKey, onCh
                   <td data-label="Status"><StatusPill status={r.status} /></td>
                   <td>
                     <button className="table-action" onClick={() => setOpenId(r.id)}>
-                      {r.status === "SUBMITTED" ? "Review" : "View"}
+                      {r.status === "SUBMITTED" && !readOnly ? "Review" : "View"}
                     </button>
                   </td>
                 </tr>
@@ -1581,6 +1748,7 @@ function ReviewDialog({ id, readOnly = false, onClose, onDone }) {
   const [mode, setMode] = useState(null); // "reject" | "revoke" | null
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirmApprove, setConfirmApprove] = useState(false);
 
   useEffect(() => {
     api(`/registrations/${id}`).then(setDetail).catch((err) => setError(err.message));
@@ -1604,6 +1772,7 @@ function ReviewDialog({ id, readOnly = false, onClose, onDone }) {
       onDone(`${verb} ${detail.applicant.fullName}'s ${TYPE_LABEL[detail.recordType]} application.`);
     } catch (err) {
       setError(err.message);
+      setConfirmApprove(false);
       setBusy(false);
     }
   }
@@ -1691,6 +1860,25 @@ function ReviewDialog({ id, readOnly = false, onClose, onDone }) {
           </div>
         )}
 
+        {readOnly && detail?.status === "SUBMITTED" && (
+          <p className="muted">This view is read-only. Decisions on pending applications are made by LGU staff.</p>
+        )}
+
+        {confirmApprove && detail && (
+          <ConfirmDialog
+            title={`Approve ${detail.applicant.fullName}?`}
+            confirmLabel="Yes, approve"
+            busy={busy}
+            onConfirm={() => act("approve")}
+            onCancel={() => setConfirmApprove(false)}
+          >
+            <p>
+              This issues a {TYPE_LABEL[detail.recordType]} ID number right away and the applicant
+              will see it on their dashboard. Check the details first.
+            </p>
+          </ConfirmDialog>
+        )}
+
         {mode && (
           <div>
             <label className="field-label" htmlFor="reason">
@@ -1713,7 +1901,7 @@ function ReviewDialog({ id, readOnly = false, onClose, onDone }) {
           <div className="btn-row">
             {!mode && canDecide && (
               <>
-                <button className="button primary" disabled={busy} onClick={() => act("approve")}>
+                <button className="button primary" disabled={busy} onClick={() => setConfirmApprove(true)}>
                   {busy ? "Approving..." : "Approve"}
                 </button>
                 <button className="button danger" disabled={busy} onClick={() => setMode("reject")}>
@@ -2058,6 +2246,7 @@ function VerifyPanel({ onLogged }) {
   const [amount, setAmount] = useState("");
   const [logging, setLogging] = useState(false);
   const [flash, setFlash] = useState("");
+  const [confirmLog, setConfirmLog] = useState(false);
 
   async function check(e) {
     e.preventDefault();
@@ -2076,8 +2265,12 @@ function VerifyPanel({ onLogged }) {
 
   const amountOk = /^\d{1,9}(\.\d{1,2})?$/.test(amount) && Number(amount) > 0;
 
-  async function record(e) {
+  function askRecord(e) {
     e.preventDefault();
+    if (amountOk) setConfirmLog(true);
+  }
+
+  async function record() {
     setLogging(true);
     setError("");
     try {
@@ -2094,6 +2287,7 @@ function VerifyPanel({ onLogged }) {
       setError(err.message);
     } finally {
       setLogging(false);
+      setConfirmLog(false);
     }
   }
 
@@ -2159,7 +2353,7 @@ function VerifyPanel({ onLogged }) {
       )}
 
       {valid && (
-        <form className="discount-form" onSubmit={record}>
+        <form className="discount-form" onSubmit={askRecord}>
           <h3>Record the discount</h3>
           <div className="form-grid">
             <div>
@@ -2197,6 +2391,22 @@ function VerifyPanel({ onLogged }) {
             </button>
           </div>
         </form>
+      )}
+
+      {confirmLog && amountOk && (
+        <ConfirmDialog
+          title="Record this discount?"
+          confirmLabel="Yes, record it"
+          busy={logging}
+          onConfirm={record}
+          onCancel={() => setConfirmLog(false)}
+        >
+          <p>
+            {CATEGORY_LABEL[category]} purchase of <b>{peso(Number(amount))}</b> on a {TYPE_LABEL[result?.recordType]} ID.
+            Discount given: <b>{peso(Number(amount) * DISCOUNT_RATE)}</b>.
+          </p>
+          <p>It is added to your tax-claim list and the customer can see it on their own dashboard. It cannot be edited afterwards.</p>
+        </ConfirmDialog>
       )}
     </div>
   );
@@ -2393,6 +2603,7 @@ function AdminClaims() {
 
 function ClaimDialog({ claim, onClose, onDone }) {
   const [mode, setMode] = useState(null); // "reject" | null
+  const [confirmApprove, setConfirmApprove] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -2414,6 +2625,7 @@ function ClaimDialog({ claim, onClose, onDone }) {
       onDone(`${kind === "approve" ? "Approved" : "Rejected"} the claim from ${claim.establishmentName}.`);
     } catch (err) {
       setError(err.message);
+      setConfirmApprove(false);
       setBusy(false);
     }
   }
@@ -2447,11 +2659,26 @@ function ClaimDialog({ claim, onClose, onDone }) {
         )}
         {error && <p className="form-error" role="alert">{error}</p>}
 
+        {confirmApprove && (
+          <ConfirmDialog
+            title="Approve this claim?"
+            confirmLabel="Yes, approve"
+            busy={busy}
+            onConfirm={() => act("approve")}
+            onCancel={() => setConfirmApprove(false)}
+          >
+            <p>
+              {claim.establishmentName} will be cleared to claim {peso(claim.totalDiscount)} in tax relief
+              for {claim.transactionCount} discount{claim.transactionCount === 1 ? "" : "s"}. This cannot be undone.
+            </p>
+          </ConfirmDialog>
+        )}
+
         {claim.status === "SUBMITTED" && (
           <div className="btn-row">
             {!mode && (
               <>
-                <button className="button primary" disabled={busy} onClick={() => act("approve")}>
+                <button className="button primary" disabled={busy} onClick={() => setConfirmApprove(true)}>
                   {busy ? "Approving..." : "Approve claim"}
                 </button>
                 <button className="button danger" disabled={busy} onClick={() => setMode("reject")}>Reject…</button>

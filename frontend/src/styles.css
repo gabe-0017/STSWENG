@@ -2482,3 +2482,81 @@ img, svg, video { max-width: 100%; }
 .auth-forgot { text-align: right; margin: -4px 0 4px; }
 .link-button { background: none; border: 0; padding: 4px 0; color: var(--c-green, #1b7a4b); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; }
 .form-ok { background: #e7f6ee; border: 1px solid #b8e2c9; color: #14532d; border-radius: 12px; padding: 14px 16px; font-size: 17px; }
+
+
+/* ===== Dashboard burger menu (phones and small tablets) ===== */
+.sidebar-head { display: block; }
+.dash-toggle { display: none; }
+.sidebar-menu { display: flex; flex-direction: column; flex: 1; }
+
+@media (max-width: 850px) {
+  .sidebar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    overflow: visible;
+    padding: 10px 16px;
+    box-shadow: 0 2px 10px rgba(20, 60, 40, 0.1);
+  }
+  .sidebar-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .sidebar-brand { margin: 0; }
+  .dash-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    border: 1.5px solid #b6d4c2;
+    background: #fff;
+    color: #12301f;
+    border-radius: 10px;
+    padding: 8px 12px;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .dash-toggle svg { width: 22px; height: 22px; }
+  .dash-toggle-label { font-size: 16px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sidebar-menu { display: none; margin-top: 10px; padding-top: 6px; border-top: 1px solid #c9e3d3; }
+  .sidebar.menu-open .sidebar-menu { display: flex; }
+  .sidebar-menu .sidebar-label { display: none; }
+  .sidebar-menu .side-link { display: flex; width: 100%; padding: 13px 12px; font-size: 17px; margin: 2px 0; }
+  .sidebar-menu .sidebar-bottom { display: flex; }
+}
+
+/* ===== Confirmation dialogs ===== */
+.confirm-backdrop { z-index: 80; }
+.confirm-modal { max-width: 460px; }
+.confirm-modal h2 { margin: 0 0 10px; font-size: 24px; }
+.confirm-body p { margin: 0 0 10px; font-size: 17px; color: #2f4a3b; }
+.confirm-modal .btn-row { margin-top: 18px; }
+@media (max-width: 620px) {
+  .confirm-backdrop { align-items: center; padding: 20px; }
+  .confirm-modal { border-radius: 16px; }
+}
+
+/* ===== Phone: money cards must not overflow their box ===== */
+.metric-card strong { overflow-wrap: anywhere; }
+@media (max-width: 620px) {
+  .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metric-card strong { font-size: 28px; }
+}
+
+/* Burger menu: name row on top, Log out button underneath (they overlapped) */
+@media (max-width: 850px) {
+  .sidebar-menu .sidebar-bottom {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 8px;
+    margin-top: 8px;
+    padding-top: 10px;
+  }
+  .sidebar-menu .sidebar-bottom .profile-mini { padding: 4px 6px; }
+  .sidebar-menu .sidebar-bottom .profile-mini b { max-width: none; }
+  .sidebar-menu .sidebar-bottom .side-link {
+    width: 100%;
+    justify-content: flex-start;
+    border: 1.5px solid #b6d4c2;
+    background: #fff;
+    border-radius: 10px;
+  }
+}
