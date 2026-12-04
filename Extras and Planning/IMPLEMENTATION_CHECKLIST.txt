@@ -1,6 +1,6 @@
-CivicCareID PH - Implementation Checklist
+CivicCareID PH - Implementation Checklist (Group 19)
 Based on CivicCareID_Development-Plan.docx and the MVP order of work
-Last updated: 2026-12-01
+Last updated: 2026-12-04
 
 [x] = done   [~] = partly done   [ ] = not started
 
@@ -10,26 +10,27 @@ Last updated: 2026-12-01
 [x] Spring Boot 4.1.2 / Java 21 backend with Gradle wrapper
 [x] DDD package layout (domain / application / web / config)
 [x] docker-compose.yml with local Postgres
-[x] Liquibase migrations (users, citizens, registrations, id_cards, chain_outbox, audit_log)
+[x] Liquibase migrations 001-009 (users, citizens, registrations, id_cards, chain_outbox, audit_log,
+    discount_transactions, tax_claims, password_reset_tokens, ledger_entries, access_requests)
 [x] Spring profiles: dev, staging, test
 [x] .gitignore, .dockerignore, .env.example, .editorconfig, backend/.gitattributes
-[x] Dockerfile (multi-stage; originally tested with staging profile)
-[~] Root Dockerfile builds frontend + backend into one image (built locally; not yet built on Render)
-[x] DEVELOPMENT.md (how to run, demo accounts, endpoints)
-[x] Database diagram (docs/database-schema.png)
-[x] Row-level security on all tables (migration 004)
-[~] Git repository on GitHub (main); develop branch + PR/review rules not set up yet (see 7b)
+[x] Root Dockerfile builds frontend + backend into one image
+[x] DEVELOPMENT.md (how to run, demo accounts, all endpoints, deploy, ledger, rate limits)
+[x] Database diagram (Extras and Planning/database-schema.png, redrawn for 001-009)
+[x] Row-level security on every table (004, and in each of 005-009)
+[x] Git repository on GitHub (main; direct commits until the MVP is done, see 7b)
 [ ] GitHub Projects board (issue ids used in branch names: feature/<id>-<name>)
-[ ] Hardhat node in docker-compose (comes with the contract)
 
 
 2. LIVE LINK / HOSTING (MVP step 1)
 -----------------------------------
 [x] App is ready to deploy (health check, $PORT, env-var secrets, JVM memory flag)
-[ ] render.yaml (written for a single web service, not yet used)
+[x] render.yaml (single web service; includes PUBLIC_BASE_URL, RESEND_API_KEY, BOOTSTRAP_ADMIN_*)
 [x] Neon staging database
-[ ] Backend deployed on Render
-[ ] Frontend served by the same Render service as the API (single URL); old static site retired
+[x] Render service up (the link opens)
+[x] Frontend served by the same Render service as the API (single URL)
+[ ] Smoke test of the live site, every role (see Development logs, step 2)
+[ ] Demo accounts / data for presentations decided (D10)
 
 
 3. LOGIN AND ROLES (MVP step 2)
@@ -39,9 +40,11 @@ Last updated: 2026-12-01
 [x] GET /me
 [x] Role checks on every endpoint (CITIZEN, LGU_STAFF, ESTABLISHMENT, GOV_ADMIN)
 [x] CORS limited to configured frontend URLs
-[x] Synthetic demo accounts seeded on startup (dev / staging)
-[ ] Admin endpoint to create LGU / establishment accounts
-[ ] Rate limiting on /auth/login (Bucket4j)
+[x] Synthetic demo accounts seeded on startup (dev / staging, when enabled)
+[x] Forgot / reset password (one-time link, only its hash stored, Resend or log in demo mode)
+[x] Access requests: LGU staff / establishments request an account, GOV admin approves or rejects
+[x] First GOV admin from BOOTSTRAP_ADMIN_EMAIL / BOOTSTRAP_ADMIN_PASSWORD
+[x] Rate limiting on login, sign-up, password reset, access requests (in-house sliding window)
 
 
 4. REGISTRATION AND LGU APPROVAL (MVP step 3)
@@ -58,59 +61,69 @@ Last updated: 2026-12-01
 [x] Optimistic locking (two staff can't change the same record at once)
 [x] ID card issued on approval (card number, 5-year validity)
 [x] GET /me/registration and /me/registrations (citizen sees own status)
-[x] Audit log of submit / approve / reject / revoke
+[x] Audit log of submit / approve / reject / revoke / ID checks / claims / access requests
+[ ] Daily expiry job (APPROVED -> EXPIRED)
 [ ] Amend
-[ ] Daily expiry job (EXPIRED status)
 
 
 4b. FRONTEND CONNECTED TO THE API
 ---------------------------------
-[x] Login (JWT kept in sessionStorage, auto logout on expiry)
+[x] Login (JWT kept in sessionStorage, auto logout on expiry), forgot password, request access
 [x] Registration form: sign up -> log in -> submit SC or PWD application
-[x] Citizen dashboard: own registrations, status, digital ID once approved
+[x] Citizen dashboard: own registrations, status, digital ID, discounts and savings
 [x] LGU queue: status counts, filters, review dialog, approve / reject / revoke
-[ ] Real QR code on the digital ID (placeholder icon today)
-[ ] Establishment Verify screen (sample data; still shows a name)
-[ ] Establishment discount logging (sample data)
-[ ] Government dashboard (sample data)
+[x] Establishment: Verify ID (by card number, no personal details), log discounts, history, claims
+[x] Government dashboard: overview, claim review, access requests, ledger tab
+[x] Phone / responsive layout, confirm dialogs
+[ ] Real QR code on the digital ID (placeholder icon today) -> section 5
 
 
-5. ID CARD AND VERIFICATION (MVP step 4) - CI/CD showcase branch (see 7b)
-------------------------------------------------------------------------
-[ ] Built on feature/<id>-qr-verification and merged into develop through a reviewed PR
+5. ID CARD AND VERIFICATION (MVP step 4)
+----------------------------------------
+[x] POST /id-verifications by card number: only {outcome, recordType, seniorAgeConfirmed, validUntil}
+[x] ID checks written to the audit log
+[x] Rate limiting on ID checks (30 per minute per shop account)
+QR codes - the CI/CD showcase branch, after the MVP (see 7b and Development logs D13)
+[ ] Built on feature/<id>-qr-codes and merged into develop through a reviewed PR
 [ ] GET /me/id-card with signed QR token
-[ ] POST /verify returning only {eligible, type, status, validUntil}
-[ ] Verification log
-[ ] Rate limiting on /verify
-[ ] Caffeine cache + eviction on revoke
+[ ] Real QR code on the digital ID
+[ ] Verify screen scans the QR (camera) or accepts the pasted token
+[ ] Tests: valid, expired, revoked and tampered tokens
+[ ] Caffeine cache + eviction on revoke (optional)
 
 
-6. BLOCKCHAIN (MVP step 5)
---------------------------
-[x] LedgerService interface (domain does not know it's a blockchain)
+6. LEDGER / BLOCKCHAIN (MVP step 5)
+-----------------------------------
+[x] LedgerService interface (domain does not know how the ledger works)
 [x] chain_outbox rows written in the same transaction as approve / revoke
-[x] ledgerStatus shown on registrations (PENDING = "pending on-chain")
+[x] ledgerStatus shown on registrations (PENDING until written to the ledger)
+[x] OutboxProcessor + OutboxScheduler (right after each approval, hourly retry sweep, FAILED after 8 tries)
+[x] Option A: append-only hash-chained ledger_entries table
+[x] Integrity check (GET /admin/ledger/consistency) + latest entries + Ledger tab for GOV admins
+[ ] Team decision: Option A final, or also build the smart contract (D9)
+Only if Option B is chosen:
 [ ] SeniorRegistry.sol smart contract + Hardhat tests
 [ ] Slither static analysis
-[ ] web3j wrapper / ChainGateway
-[ ] OutboxProcessor (scheduled job that sends rows to the chain)
+[ ] web3j wrapper replacing OutboxProcessor.append
 [ ] Sepolia deployment + Etherscan link in the UI
-[ ] Nightly consistency check (Postgres vs chain)
 
 
 7. TESTING
 ----------
-[x] Domain unit tests (status rules, BirthDate, GovIdNumber, IdHmac)
+[x] Domain unit tests (status rules, BirthDate, GovIdNumber, IdHmac, rate limiter)
 [x] Mockito tests (RegistrationService calls ledger and audit correctly)
 [x] HMAC test against an independently computed value
-[x] Testcontainers integration test of the full registration flow
+[x] Testcontainers integration tests: registration, discounts, tax claims, password reset,
+    access requests, ledger, API polish
 [x] Tests that the frontend files load without login (GET and HEAD)
-[x] All 45 tests passing
+[x] 72 tests, all passing in CI on the latest commit (392e9a5)
 [ ] k6 load test
 
 
-7b. CI/CD PIPELINE (plan Section 12; details in Development logs.txt, D13)
---------------------------------------------------------------------------
+7b. CI/CD PIPELINE (plan Section 12; details in Development logs, D13)
+----------------------------------------------------------------------
+Until the MVP is done the team commits directly to main (D5). The items below start after that.
+
 Branching and rules (repo owner)
 [ ] develop branch created from main
 [ ] Branch protection on main and develop: PR required, 1 approval, CI must pass
@@ -129,18 +142,21 @@ Phases
 [ ] 2 Code quality: Spotless / Checkstyle, ESLint, npm audit / OWASP dependency check
 [~] 3 Build: frontend build runs; ./gradlew build -x test and artifact upload not yet
 [~] 4 Test: backend tests run; JaCoCo coverage report posted on the PR not yet
-[ ] 5 Deploy: Render deploy hook on develop (needs Render live, section 2)
-[ ] Contract jobs once the contract exists: hardhat compile/test, Slither, Sepolia deploy (section 6)
+[ ] 5 Deploy: Render deploy hook on develop
+[ ] Contract jobs (hardhat compile/test, Slither, Sepolia) only if D9 = Option B
 
 Showcase
 [ ] PR 1: ci/five-phase-pipeline -> develop
-[ ] PR 2: feature/<id>-qr-verification -> develop, CI green, reviewed, auto-deployed, smoke-tested
+[ ] PR 2: feature/<id>-qr-codes -> develop, CI green, reviewed, auto-deployed, smoke-tested
 [ ] First sprint release: PR develop -> main, tag v0.1.0
 
 
-8. LATER (outside the MVP)
---------------------------
-[ ] Discount logging (Idempotency-Key)
-[ ] Tax relief claims
-[ ] Government claim review / validation
+8. REMAINING MVP GAPS AND LATER ITEMS
+-------------------------------------
+[x] Discount logging (flat 20%, server re-checks the ID)
+[x] Tax relief claims (file, approve, reject; rejected discounts can be refiled)
+[x] Government claim review and registry overview
+[ ] Idempotency-Key on POST /discounts (prevents double-logging a discount)
+[ ] LGU list beyond the QC-OSCA demo option (D8)
 [ ] Optional column encryption for personal data
+[ ] PWD schema extras if wanted (D12)

@@ -1,6 +1,7 @@
 CivicCareID PH - Development Logs
 =================================
-Last updated: 2026-12-01
+Team: Group 19
+Last updated: 2026-12-04
 
 Contents
   1. Decisions and questions for the team
@@ -8,9 +9,10 @@ Contents
   3. Open issues found
   4. What's left (next steps in order)
 
-Related files: IMPLEMENTATION_CHECKLIST.txt (feature status), DEVELOPMENT.md (how to run and deploy),
-docs/database-schema.png (database diagram), CivicCareID_Development-Plan.docx (full plan),
-README.md (condensed plan).
+Related files (all in "Extras and Planning/" unless noted):
+  IMPLEMENTATION_CHECKLIST.txt (feature status), database-schema.png (database diagram, redraw with
+  schema_diagram.py), CivicCareID_Development-Plan.docx (full plan), DEVELOPMENT.md (copy of the root
+  DEVELOPMENT.md: how to run, endpoints, deploy), README.md at the repo root (condensed plan + status notes).
 
 
 ======================================================================
@@ -24,41 +26,42 @@ D1. PWD IDs: build now or later?                                         [DECIDE
     PWD registrations must carry a disability classification (10 values, same as the form). It is
     shown only to the registrant and LGU staff, hidden from GOV_ADMIN, and never put on-chain.
 
-D2. Group number: "Group 019" or "Group 05"?                              [OPEN]
-    The website footer and migration 004's author say group019; migrations 001-003 and the plan
-    say group05. Fix whichever is wrong.
+D2. Group number                                                          [DECIDED 2026-12-04]
+    Group 19. Updated in README.md and in the plan (.docx title page, intro and document author).
+    - The website footer says "Group 019" (same number). Changing it to "Group 19" is a one-line edit
+      in frontend/src/App.jsx; left to whoever edits App.jsx next, to avoid clashing with uploads.
+    - Migrations 001-003 keep "author: group05" and must NOT be changed: Liquibase identifies each
+      changeset by id + author + file, so changing the author makes it look like a new changeset and
+      the app fails to start on the existing Neon database. New migrations use group019.
 
-D3. Establishment "Verify ID" screen                                      [OPEN]  blocks step 4
-    - The (sample) screen still shows the person's name ("Juan Dela Cruz").
-    - The plan's main privacy rule: verification returns only {eligible, type, status, validUntil},
-      never name, birthdate, address or disability.
-    - Proposal: verify by scanning the QR code (camera) or pasting its token, and show eligibility
-      only. A manual card-number lookup, if kept, must also hide personal details and be rate limited.
+D3. Establishment "Verify ID" screen                                      [DECIDED 2026-12-03, by the build]
+    Built as an ID check by card number (POST /id-verifications). It returns only
+    {outcome: VALID | EXPIRED | NOT_ACTIVE | NOT_FOUND, recordType, seniorAgeConfirmed, validUntil}:
+    never name, birth date, address or disability. Checks are audited and rate limited (30/min per shop).
+    The only "Juan Dela Cruz" left is the homepage sample card, labelled "SAMPLE - NOT A VALID ID".
+    Still to come: scanning a signed QR code instead of typing the number (D13, step 5).
 
 D4. Database schema: who owns it and how is it changed?                   [DECIDED, with a rule to keep]
-    - Schema lives in Liquibase migrations (backend/src/main/resources/db/changelog). Current tables:
-      users, citizens, registrations, id_cards, chain_outbox, audit_log (see docs/database-schema.png).
-    - PWD support was added by editing migration 002 in place (2026-11-23). That was fine because no
-      database held real data, but any database created from the old 002 must be reset
-      (local: docker compose down -v).
-    - RULE FROM NOW ON: never edit a migration that has already run anywhere; add a new file
-      (005, 006, ...). Otherwise Liquibase refuses to start against existing databases (checksum error).
+    - Schema lives in Liquibase migrations (backend/src/main/resources/db/changelog), 001-009 today:
+      users, citizens, registrations, id_cards, chain_outbox, audit_log, discount_transactions,
+      tax_claims, password_reset_tokens, ledger_entries, access_requests (see database-schema.png).
+    - RULE: never edit a migration that has already run anywhere; add a new file (010, 011, ...).
+      Otherwise Liquibase refuses to start against existing databases (checksum error).
+      Migrations 005-009 followed this rule, and each new table turns on row-level security.
 
-D5. Branching and pull request rules                                       [OPEN]  proposal below
-    - The plan says simplified GitFlow: main, develop, feature/<id>-<name>, hotfix/<name>.
-      No direct commits to main or develop; every PR needs one approval and a green build;
-      a broken develop build is fixed or reverted the same day.
-    - Today all changes go straight to main through GitHub's web upload, with no PR or review.
-      CI exists (GitHub Actions) but nothing forces it to pass before merging.
-    - PROPOSAL (2026-12-01), see D13 for how it ties into CI/CD:
-        * Create develop from main. Feature branches merge into develop; develop merges into main
-          at the end of each sprint with a version tag (v0.1.0, v0.2.0, ...).
-        * Turn on branch protection for main and develop: require a PR, 1 approval, passing CI.
-        * Web uploads still work: on GitHub's upload page pick "Create a new branch for this commit
-          and start a pull request" instead of committing to main.
-    - Still to decide: who approves PRs (any other member, or a fixed reviewer per area)?
-    - frontend/src/App.jsx is one 1,300+ line file: agree who edits which screens to avoid conflicts.
-    - Retire the old Backend branch (SeniorChain-named code, superseded by main) once agreed.
+D5. Branching and pull request rules                                       [DECIDED 2026-12-04]
+    - Until the MVP is complete, the team keeps committing directly to main to build a solid
+      foundation first. CI (backend tests + frontend build) still runs on every push.
+    - While doing that: after each push, check the Actions tab and fix a red build immediately.
+      Three pushes on Dec 3 broke CI (ID check, forgot password, ledger) and were fixed by the
+      next push; anyone who pulled in between got a broken build.
+    - After the MVP, switch to the plan's simplified GitFlow (main, develop, feature/<id>-<name>,
+      hotfix/<name>; PR + 1 approval + green CI; no direct commits to main or develop). See D13.
+    - Web uploads still work then: on GitHub's upload page pick "Create a new branch for this commit
+      and start a pull request" instead of committing to main.
+    - Still to decide before the switch: who approves PRs.
+    - frontend/src/App.jsx is now one 3,250+ line file: agree who edits which screens.
+    - Retire the old Backend branch (SeniorChain-named code, superseded by main).
 
 D6. Deployment: one Render service for site + API                          [DECIDED]
     The React site is built into the backend's Docker image and served from the same URL.
@@ -68,50 +71,58 @@ D6. Deployment: one Render service for site + API                          [DECI
 D7. Database host                                                           [DECIDED 2026-11-23]
     Neon (direct connection, sslmode=require), not Supabase: Supabase's pooler closed TLS connections
     from Render's free instances, so the backend could not start. Neon's free database also sleeps
-    when idle. Row-level security is enabled on every table (migration 004) to block any public
-    data API; the backend connects as the owner and is unaffected.
+    when idle. Row-level security is enabled on every table to block any public data API; the
+    backend connects as the owner and is unaffected.
 
 D8. Registration form fields and supporting documents                    [PARTLY DECIDED]
-    - Done: the form now asks for email, password, full name, birth date, address, contact number,
-      government ID number, LGU, type (SC/PWD) and disability classification.
+    - Done: email, password, full name, birth date, address, contact number, government ID number,
+      LGU, type (SC/PWD) and disability classification.
     - Open b) LGU list: the form has one demo option (QC-OSCA). Which LGUs should be selectable?
     - Open c) Which government ID does govIdNumber mean (PhilSys, other)? Only test numbers are used.
     - Open d) Uploading supporting documents (homepage mentions them): in scope for the MVP?
 
-D9. Blockchain: smart contract (Option B) or hash-chained table (Option A)?   [OPEN]  by Sprint 3
-    - Plan default: Solidity contract on a local Hardhat node / Sepolia testnet (Option B).
-    - Fallback: append-only hash-chained table in Postgres (Option A). Only one class changes.
-    - Who will learn Hardhat/Solidity? Decide before the blockchain step.
+D9. Blockchain: smart contract (Option B) or hash-chained table (Option A)?   [OPEN, Option A is built]
+    - Built 2026-12-03: Option A. Approvals/revocations go through chain_outbox into the append-only,
+      hash-chained ledger_entries table; GOV admins can re-check the whole chain (Ledger tab).
+    - The plan and the CI design still call Option B (Solidity contract on Hardhat / Sepolia) the
+      primary option. Decide: accept Option A as final (and update the plan's wording), or still
+      build the contract on top (only OutboxProcessor.append changes)? If the course requires a real
+      blockchain, Option B is needed.
 
 D10. Demo accounts on the live site                                        [OPEN]
-    render.yaml sets DEMO_DATA_ENABLED=false. For presentations, enable it with a strong DEMO_PASSWORD
-    so the panel can log in to each role (synthetic data only). Seeded accounts are listed in
-    DEVELOPMENT.md (approved/pending SC and PWD citizens, LGU staff, establishment, admin).
+    render.yaml sets DEMO_DATA_ENABLED=false. The first GOV admin now comes from BOOTSTRAP_ADMIN_EMAIL
+    and BOOTSTRAP_ADMIN_PASSWORD, and LGU staff / shops join through "Request access".
+    For presentations, either enable demo data with a strong DEMO_PASSWORD (synthetic data only) or
+    prepare accounts through the access-request flow before the demo.
 
 D11. Smaller questions                                                     [OPEN]
     - The login page has a role picker, but the role really comes from the account. Keep it as a
       visual guide, or remove it?
     - The plan's title still reads "Blockchain-Based Senior Citizen ID Record System". Update the
-      plan wording to CivicCareID's SC + PWD scope.
+      plan wording to CivicCareID's SC + PWD scope (and to Option A if D9 goes that way).
 
 D12. PWD / ID data not yet in the schema                                   [OPEN]
-    These were proposed for PWDs but are not on main. If wanted, add them in a NEW migration 005.
-    a) Emergency contact (name, relation, number). Printed on both SC and PWD IDs, so it would go on
-       citizens; the app could require it for PWD only.
-    b) Valid from: id_cards has issued_at (timestamp) and valid_until (date). Is an explicit
-       valid_from date needed (e.g. for renewals that start later)?
+    Proposed for PWDs but not built. If wanted, add them in a NEW migration (010+).
+    a) Emergency contact (name, relation, number), on citizens; required for PWD only?
+    b) Valid from: id_cards has issued_at and valid_until. Is an explicit valid_from date needed?
     c) One disability per PWD registration (like the card), or several?
     d) The classification values are checked only in Java. Add a database CHECK on the 10 values?
-    e) PWD applicants can be minors. One login = one person today, so a parent cannot register a
-       child under the parent's account. Child gets own account, or add a guardian?
+    e) PWD applicants can be minors. Child gets own account, or add a guardian?
     f) Optional extras from the national PWD form (disability cause, certifying physician, blood
        type). Left out on purpose unless the LGU needs them (data minimization).
 
-D13. CI/CD showcase: build QR + verification as the example feature branch  [PROPOSED 2026-12-01]
-    Idea: use the QR/verification feature (step 5 below) as the first feature that goes through
-    the full pipeline from the plan (Section 12), so the panel can see CI/CD working end to end.
-    It fits well: it is self-contained, touches backend + frontend + a new migration, and has
-    clear tests.
+D13. CI/CD showcase: the QR feature branch                                 [PLANNED, starts after the MVP]
+    Idea: once the MVP is done, the first new feature goes through the full pipeline from the plan
+    (Section 12), so the panel can see CI/CD working end to end.
+
+    Which feature: ID verification already exists (card-number check, D3). What is missing is the
+    QR part, so the showcase branch is feature/<id>-qr-codes:
+      - signed QR token per approved ID (GET /me/id-card), not a raw ID or card number
+      - real QR code on the citizen's digital ID (replaces the placeholder icon)
+      - Verify screen: scan the QR with the camera (or paste the token); the server checks the
+        signature and returns the same minimal result as today
+      - tests for valid / expired / revoked / tampered tokens
+    It is self-contained, touches backend + frontend, and has clear tests.
 
     What CI/CD means here
       - CI (continuous integration): every push and PR is built and tested automatically by
@@ -123,12 +134,10 @@ D13. CI/CD showcase: build QR + verification as the example feature branch  [PRO
     The plan's pipeline (5 phases, run in order)
       1 Setup ......... checkout, Java 21, Node, caches
       2 Code quality .. Spotless/Checkstyle, ESLint, npm audit / dependency check
-                        (Slither only once the smart contract exists)
+                        (Slither only if a smart contract is built, D9)
       3 Build ......... ./gradlew build -x test, frontend build, upload build artifacts
-                        (hardhat compile only once the contract exists)
       4 Test .......... JUnit + Mockito + Testcontainers, JaCoCo coverage posted on the PR
-      5 Deploy ........ call the Render deploy hook (GitHub secret); Sepolia only if contract
-                        files changed; tagged release build on v* tags
+      5 Deploy ........ call the Render deploy hook (GitHub secret); tagged release build on v* tags
 
     Which phases run when (per the plan)
       push to feature/* or bugfix/* ........ phases 1-2 + unit tests (fast feedback)
@@ -137,34 +146,25 @@ D13. CI/CD showcase: build QR + verification as the example feature branch  [PRO
       tag v* on main ....................... phases 1-5, release build
 
     Today vs the plan
-      - Done: phase 1, backend tests, frontend build (ci.yml, runs on push to main + any PR).
-      - Missing: develop branch, branch protection, per-event triggers, phase 2 (quality),
-        build artifacts, JaCoCo, phase 5 (deploy). Render is not live yet, so CD has no target.
+      - Done: phase 1, backend tests (72), frontend build (ci.yml, on push to main + any PR).
+      - Missing: develop branch, branch protection, per-event triggers, phase 2, build artifacts,
+        JaCoCo, phase 5. Render is live, so CD has a target once the deploy hook is set up.
 
-    Proposed order
+    Order (after the MVP)
       Step 0 - repo owner (gabe-0017), about 30 minutes:
         [ ] Create develop from main
         [ ] Branch protection on main and develop: require PR, 1 approval, passing CI checks
-        [ ] Create the Render service (step 2), turn OFF Render's own auto-deploy, copy its
-            Deploy Hook URL into a GitHub Actions secret named RENDER_DEPLOY_HOOK
-        [ ] Optional: GitHub Projects board + an issue "QR and verification" (gives the <id>)
-      PR 1 - ci/five-phase-pipeline -> develop:
-        Rewrite ci.yml into the 5 phases with the triggers above; add Spotless, ESLint, npm audit,
-        JaCoCo and the deploy job. First-time formatting/lint fixes on existing code happen here,
-        so they don't clutter the feature PR. If Render isn't live yet, ship phases 1-4 first.
-      PR 2 - feature/<id>-qr-verification -> develop (the showcase):
-        Backend: signed QR token, POST /verify (eligibility only), verification log (migration
-        005), rate limiting, tests. Frontend: real QR on the digital ID, Verify screen without a
-        name (settles D3).
+        [ ] In Render: turn OFF auto-deploy, copy the Deploy Hook URL into a GitHub Actions secret
+            named RENDER_DEPLOY_HOOK
+        [ ] Optional: GitHub Projects board + an issue "QR codes" (gives the <id>)
+      PR 1 - ci/five-phase-pipeline -> develop: rewrite ci.yml into the 5 phases with the triggers
+        above; add Spotless, ESLint, npm audit, JaCoCo and the deploy job. First-time formatting /
+        lint fixes on existing code happen here, so they don't clutter the feature PR.
+      PR 2 - feature/<id>-qr-codes -> develop (the showcase).
       Demo script: push -> quick checks run; open PR -> full suite + coverage comment; teammate
         reviews and approves; merge -> automatic deploy to Render; scan the QR on the live site.
         Optional: push a deliberately failing test first to show the PR turning red, then fix it.
       End of sprint: PR develop -> main, tag v0.1.0 (release build).
-
-    To agree as a team
-      - Everyone switches from direct-to-main uploads to branches + PRs (D5).
-      - Who reviews / approves PRs.
-      - Render must be live before phase 5 can deploy (step 2).
 
 
 ======================================================================
@@ -183,17 +183,15 @@ Frontend team (main, before 2026-11-23)
 
 2026-11-23 - Merge review and repo cleanup
   - main confirmed as the source of truth (same backend as the Backend branch, plus frontend work).
-  - Stale SeniorChain files removed. Cleanup files prepared on branch repo-cleanup (.gitignore,
-    .dockerignore, .env.example, .editorconfig, backend/.gitignore, backend/.gitattributes,
-    Node 24 in Dockerfile). These were then added to main directly (2026-11-23), so the
-    repo-cleanup branch is no longer needed.
+  - Stale SeniorChain files removed; .gitignore, .dockerignore, .env.example, .editorconfig,
+    backend/.gitignore, backend/.gitattributes and Node 24 in the Dockerfile added to main.
 
 2026-11-23 to 24 - PWD support, Neon, CI (main)
   - senior_citizens -> citizens; role SENIOR_CITIZEN -> CITIZEN.
   - registrations.disability_classification + CHECK (PWD must have one, SC must not) + unique index
     (one open registration per citizen per type). Edited into migration 002 (see D4).
   - A later registration must use the same government ID as the first (same person).
-  - GET /me/registrations (all of a citizen's IDs); classification hidden from GOV_ADMIN.
+  - GET /me/registrations; classification hidden from GOV_ADMIN.
   - Migration 004: row-level security on all tables.
   - Staging database switched from Supabase to Neon (D7).
   - GitHub Actions CI: backend tests + frontend build on every push to main and every PR.
@@ -205,68 +203,90 @@ Frontend team (main, before 2026-11-23)
   - Demo seeder: approved and pending SC and PWD citizens. HEAD requests allowed for the site.
 
 2026-11-25 - Draft PWD schema (not used)
-  - A separate draft (persons + pwd_details tables, migration 004-persons-and-pwd) was written
-    locally but superseded by main's design. It remains only in local commit ba8daf1 on the
-    repo-cleanup branch and can be deleted with that branch.
+  - A separate draft (persons + pwd_details) was written locally but superseded by main's design.
+    It remains only in local commit ba8daf1 on the repo-cleanup branch.
 
-2026-12-01 - Project status refresh (branch docs/project-status)
-  - docs/database-schema.png redrawn from main's schema.
-  - This file and IMPLEMENTATION_CHECKLIST.txt brought up to date with main.
-  - Verified: 45 backend tests pass on main.
-  - CI/CD plan drafted: QR + verification proposed as the showcase feature branch for the full
-    5-phase pipeline (D13); branching proposal added to D5.
+2026-12-01 - Project status refresh (main, commits 64df289 and 1b57655)
+  - Database diagram redrawn; development logs and checklist brought up to date; CI/CD plan drafted.
+  - Planning files moved into "Extras and Planning/" (plan, DEVELOPMENT.md, logs, checklist, diagram).
+
+2026-12-02 to 03 - MVP features (main, 12 commits)
+  - UI: responsive / phone layout, contrast fixes, confirm dialogs, history fixes.
+  - ID check by card number for establishments, minimal result only (migration 005 for discounts).
+  - Discount logging (flat 20%), establishment history + summary, citizen "my discounts" + savings.
+  - Tax relief claims: establishments file unclaimed discounts; GOV admins approve / reject
+    (migration 006). Government dashboard with registry and claim totals.
+  - Forgot / reset password with one-time links, hash-only storage, Resend email or log in demo
+    mode (migration 007).
+  - Hash-chained ledger, Option A (migration 008): OutboxProcessor + OutboxScheduler (right after
+    each approval + hourly retry), integrity check and Ledger tab for GOV admins.
+  - Access requests for LGU staff / establishments, approved by a GOV admin (migration 009);
+    first GOV admin created from BOOTSTRAP_ADMIN_* settings.
+  - Rate limiting (in-house sliding window) on ID checks, discounts, login, sign-up, password reset
+    and access requests. Error handler refactor.
+  - Root DEVELOPMENT.md recreated with all new endpoints (the moved copy fell behind).
+  - Tests: 45 -> 72. CI green on the last commit (392e9a5); three intermediate pushes were red.
+
+2026-12-04 - Review and docs refresh (this update)
+  - Group number confirmed as Group 19 (D2): README and plan updated.
+  - "Extras and Planning/DEVELOPMENT.md" replaced with the newer root version.
+  - Database diagram redrawn for migrations 001-009; schema_diagram.py saved next to it.
+  - README: status notes where the code differs from the plan (Option A ledger, rate limiter,
+    /id-verifications, no QR / Caffeine / Idempotency-Key yet), API table updated, build order status.
+  - This file and IMPLEMENTATION_CHECKLIST.txt updated; D3 and D5 decided; D13 retargeted to QR codes.
+  - Render: the service is up and its link opens (smoke test still to do, step 2).
 
 
 ======================================================================
 3. OPEN ISSUES FOUND
 ======================================================================
-  - Verify ID screen shows a person's name (breaks the privacy rule) -> D3.
-  - Footer group number does not match the plan -> D2.
-  - Digital ID shows a QR icon placeholder, not a real QR code -> step 4.
-  - Establishment (verify, discounts) and government screens still show sample data -> steps 4, 7.
-  - Not yet deployed on Render, so there is no live link -> step 2.
-  - Changes go straight to main without PRs or review -> D5.
-  - CI covers only part of the plan's pipeline (no quality checks, coverage or deploy; no develop
-    trigger) -> D13, step 4.
-  - frontend/.gitignore has leading spaces again (harmless: the root .gitignore covers
-    node_modules/ and dist/).
-  - Old branches: repo-cleanup (local + origin) and Backend can be deleted once agreed.
+  - Digital ID shows a QR icon placeholder, not a real QR code -> D13, step 5.
+  - POST /discounts has no Idempotency-Key (the plan requires one): a double click or retry logs the
+    same discount twice, and it then counts towards a tax claim -> step 3.
+  - No daily expiry job: expired cards are already rejected by date at the counter, but their status
+    never changes to EXPIRED (dashboards count them as approved) -> step 3.
+  - Ledger: two approvals at nearly the same moment can both try to write the same sequence number.
+    The database blocks the duplicate, so the chain stays correct, but the loser is logged as a
+    failure and retried, and recordFailure does not check whether the row was already confirmed
+    (a confirmed row can get a stray error message). Low priority.
+  - Rate limits are kept in memory: they reset when the app restarts. Fine for one free instance.
+  - Card numbers can be guessed; the 30 checks/min limit and the audit log are the only protection
+    until QR tokens exist.
+  - Two DEVELOPMENT.md files: the root one is the one teammates edit; the copy in
+    "Extras and Planning/" must be re-copied after changes (or keep only one, team's choice).
+  - README still describes the smart contract (Option B) as primary -> D9.
+  - Website footer "Group 019" vs "Group 19" (cosmetic) -> D2.
+  - frontend/.gitignore has leading spaces (harmless: the root .gitignore covers node_modules/ and dist/).
+  - Old branches: repo-cleanup (local + origin) and Backend can be deleted.
 
 
 ======================================================================
 4. WHAT'S LEFT (next steps in order)
 ======================================================================
-  Step 1  Repo housekeeping ............................................ in progress
-          Merge this docs PR; delete repo-cleanup (local + origin); retire Backend (D5).
+  Step 1  Repo housekeeping
+          Delete repo-cleanup (local + origin); retire Backend (D5).
 
-  Step 2  Go live on Render + Neon
-          Smoke-test the production Docker image locally, then create the Render service from
-          render.yaml with the Neon connection and secrets (needs the account owner). Enable demo
-          data with a strong password for presentations (D10).
+  Step 2  Smoke-test the live Render site
+          The link opens. Check, with synthetic data only: each role can log in; register SC and
+          PWD; LGU approves; ID check at the shop; log a discount; file and approve a tax claim;
+          ledger consistency shows intact; forgot password (link in the Render log if no Resend key).
+          Confirm PUBLIC_BASE_URL and BOOTSTRAP_ADMIN_* are set; decide on demo accounts (D10).
 
-  Step 3  Registration + LGU approval in the UI ......................... DONE (2026-11-26)
+  Step 3  Finish the MVP (still committing to main, D5)
+          - Idempotency-Key on POST /discounts (new migration 010 for the unique column).
+          - Daily expiry job (APPROVED -> EXPIRED after valid_until, queued to the ledger).
+          - Decide D9 (Option A final, or add the contract) and D8 b-d.
+          - Fix whichever open issues the team considers MVP.
 
-  Step 4  CI/CD pipeline (see D13)
-          Step 0 by the repo owner: develop branch, branch protection, RENDER_DEPLOY_HOOK secret.
-          Then PR 1 (ci/five-phase-pipeline -> develop): 5 phases with per-event triggers,
-          Spotless, ESLint, npm audit, JaCoCo on PRs, deploy job. Depends on D5; the deploy job
-          needs step 2.
+  Step 4  Start the CI/CD phase (D13)
+          Step 0 by the repo owner (develop, branch protection, RENDER_DEPLOY_HOOK), then PR 1
+          (ci/five-phase-pipeline -> develop).
 
-  Step 5  QR and verification (backend + frontend) - the CI/CD showcase branch (D13)
-          Branch feature/<id>-qr-verification -> PR into develop. Signed QR token per approved
-          ID, POST /verify (eligibility only), verification log (migration 005), rate limiting on
-          login and verify, cache cleared on revoke; then a real QR on the digital ID and a
-          working Verify screen. Merge deploys to staging automatically. Depends on D3.
+  Step 5  QR codes - the CI/CD showcase branch (D13)
+          feature/<id>-qr-codes -> PR into develop: signed QR token, GET /me/id-card, real QR on the
+          digital ID, scan-to-verify on the Verify screen, tests. Merge deploys automatically.
+          End of sprint: develop -> main, tag v0.1.0.
 
-  Step 6  Blockchain
-          Smart contract + Hardhat tests + Slither, the job that sends outbox rows to the chain,
-          Sepolia deployment and Etherscan link, nightly consistency check. Adds the contract
-          jobs to CI (hardhat compile/test, Slither, Sepolia deploy). Depends on D9.
-
-  Step 7  Discounts, tax relief claims, government dashboard and stats endpoint.
-
-  Release At the end of each sprint: PR develop -> main, tag v0.x.0 (release build).
-
-  Anytime Admin endpoint to create LGU / establishment accounts; daily expiry job (EXPIRED).
-
-  Later   Amend, optional column encryption, k6 load test, D12 schema extras if wanted.
+  Later   Smart contract if D9 = Option B (Hardhat tests, Slither, Sepolia, Etherscan link, contract
+          jobs in CI); Caffeine cache + eviction on revoke; amend; k6 load test; optional column
+          encryption; D12 schema extras if wanted.

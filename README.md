@@ -2,9 +2,11 @@
 
 > **Purpose of this file:** a compact context file for humans and AI agents working on this repo.
 > Paste it into your agent's context / workspace instructions. The full rationale and detail live in
-> `CivicCareID_Development-Plan.docx` — this file and that plan describe the **same** architecture.
+> `Extras and Planning/CivicCareID_Development-Plan.docx` — this file and that plan describe the **same** architecture.
+> Where the code currently differs from the plan, this file says so (see "Status" notes). How to run the
+> project and the full endpoint list: `DEVELOPMENT.md`. Progress: `Extras and Planning/IMPLEMENTATION_CHECKLIST.txt`.
 
-**Course:** STSWENG (Advanced Software Engineering) · **Team:** Group 05 · **Version:** 1.0 (Nov 2026)
+**Course:** STSWENG (Advanced Software Engineering) · **Team:** Group 19 · **Version:** 1.1 (Dec 2026)
 
 ---
 
@@ -51,6 +53,11 @@ Browser ── HTTPS ──► ONE Docker web service on Render (single URL, no 
 **Fallback = Option A:** replace the contract with an append-only, hash-chained `ledger_entry` table in
 Postgres. Only the `ChainGateway` implementation changes; the domain `LedgerService` interface stays the same.
 
+> **Status (2026-12-04): Option A is what is built.** `OutboxProcessor` moves `chain_outbox` rows into the
+> hash-chained `ledger_entries` table; `GET /admin/ledger/consistency` re-checks the chain. No Caffeine cache yet.
+> Whether to also build the smart contract (Option B) is an open team decision (D9 in the development logs);
+> switching means replacing the body of `OutboxProcessor.append` with a contract call.
+
 ---
 
 ## 3. Tech stack
@@ -63,8 +70,8 @@ Postgres. Only the `ChainGateway` implementation changes; the domain `LedgerServ
 | Validation | `spring-boot-starter-validation` |
 | Persistence | Spring Data JPA (Hibernate), **PostgreSQL 16/17**, `ddl-auto=validate` |
 | Migrations | **Liquibase** (`db/changelog` in `main/resources`) |
-| Caching | Spring Cache + **Caffeine** (no Redis) |
-| Rate limiting | **Bucket4j** on `/verify` and `/auth/login` |
+| Caching | Spring Cache + **Caffeine** (no Redis) — *not added yet* |
+| Rate limiting | Built as a small in-house sliding-window `RateLimitFilter` (instead of Bucket4j) on ID checks, discounts, login, sign-up, password reset and access requests |
 | Blockchain | **Solidity** + **Hardhat 3** + **OpenZeppelin AccessControl**; **web3j** Java wrapper; **Slither** static analysis |
 | Chains | Local `npx hardhat node` (dev/CI) · **Sepolia testnet** via Alchemy/Infura (staging) |
 | QR | Frontend library, or **ZXing** if generated server-side |
@@ -118,14 +125,17 @@ Conventions: domain classes override `equals/hashCode/toString`; use business me
    Use JPA `@Version` (optimistic locking) on `Registration`.
 2. **Duplicate detection:** `idHmac = HMAC-SHA256(secretKey, normalizedGovIdNumber)`. **Never a plain hash**
    (ID numbers are brute-forceable). Unique index in Postgres; same value is the on-chain key.
-3. **QR = signed token**, not a raw record ID: `{recordId, exp, signature}` signed by the server.
-4. **`POST /verify` returns only** `{eligible, type, status, validUntil}` — no name, birthdate, address.
+3. **QR = signed token**, not a raw record ID: `{recordId, exp, signature}` signed by the server. *(Not built yet.)*
+4. **ID checks return only the minimum.** Built as `POST /id-verifications` `{cardNumber}` →
+   `{outcome, recordType, seniorAgeConfirmed, validUntil}` — never name, birth date, address or disability.
 5. **Outbox pattern:** approval + `chain_outbox` insert happen in **one DB transaction**; a `@Scheduled`
    job sends pending rows to the contract (batched), marks `CONFIRMED`, retries on failure.
    UI shows "Approved – pending on-chain" until confirmed.
 6. **Idempotent discounts:** `POST /discounts` requires `Idempotency-Key` header (unique column).
-   Money is `BigDecimal` inside a `Money` value object.
+   Money is `BigDecimal` inside a `Money` value object. *(Not built yet: a double-submitted discount is logged twice.)*
 7. **Scheduled jobs:** outbox processor (10–30 s), daily expiry job, nightly chain-consistency check.
+   *(Built: outbox processor runs right after each approval/revoke plus an hourly retry sweep, so the free Neon
+   database can sleep; consistency check is on demand. No daily expiry job yet.)*
 8. **Cache invalidation:** evict a record's verification cache entry **immediately** on revoke/expire/amend. TTL 30–60 s.
 9. **Reports/claims:** plain SQL/JPQL projections, not entity loading.
 10. **Secrets** (JWT key, HMAC key, wallet private key, DB URL, RPC URL) only in env vars / GitHub secrets.
@@ -135,24 +145,31 @@ Conventions: domain classes override `equals/hashCode/toString`; use business me
 
 ## 6. API (v1, prefix `/api/v1`)
 
+Summary of what is built (full list with request bodies: `DEVELOPMENT.md`). Rows marked *planned* do not exist yet.
+
 | Method & path | Role | Notes |
 |---|---|---|
 | `POST /auth/login` | public | returns JWT; rate limited |
-| `POST /auth/signup` | public | SC self sign-up (other roles are created by an admin) |
+| `POST /auth/signup` | public | citizen self sign-up |
+| `POST /auth/forgot-password`, `POST /auth/reset-password` | public | one-time reset link (only its hash is stored) |
+| `POST /auth/access-request` | public | LGU staff / establishment asks for an account; a GOV admin approves |
 | `GET /me` | any | own account |
-| `GET /me/registration` | SC | own registration + ID card + `ledgerStatus` (PENDING = "pending on-chain") |
-| `POST /registrations` | SC | creates `SUBMITTED` |
-| `GET /registrations?status=SUBMITTED` | LGU | paginated queue |
-| `POST /registrations/{id}/approve` | LGU | → outbox → chain |
+| `GET /me/registration`, `GET /me/registrations` | CITIZEN | own registration(s) + ID card + `ledgerStatus` |
+| `POST /registrations` | CITIZEN | SC or PWD; creates `SUBMITTED` |
+| `GET /registrations?status=`, `GET /registrations/{id}` | LGU, GOV | paginated queue / details |
+| `POST /registrations/{id}/approve` | LGU | issues ID card → outbox → ledger |
 | `POST /registrations/{id}/reject` | LGU | reason required |
-| `POST /registrations/{id}/revoke` | LGU, GOV | → outbox → chain |
-| `GET /me/id-card` | SC | ID data + signed QR token |
-| `POST /verify` | ESTABLISHMENT | minimal result; rate limited; cached |
-| `POST /discounts` | ESTABLISHMENT | idempotent |
-| `GET /discounts?from=&to=` | ESTABLISHMENT | paginated |
-| `POST /claims` | ESTABLISHMENT | built from verified discount records |
-| `GET /claims`, `POST /claims/{id}/validate` | GOV | read-only review + validation |
-| `GET /admin/ledger/consistency` | GOV | compares Postgres vs chain |
+| `POST /registrations/{id}/revoke` | LGU, GOV | → outbox → ledger |
+| `POST /id-verifications` | ESTABLISHMENT | by card number; minimal result; rate limited (30/min) |
+| `POST /discounts`, `GET /discounts`, `GET /discounts/summary` | ESTABLISHMENT | flat 20% discount, re-checks the ID |
+| `GET /me/discounts`, `GET /me/discounts/summary` | CITIZEN | discounts on own IDs |
+| `GET /tax-claims/unclaimed`, `POST /tax-claims`, `GET /tax-claims/mine` | ESTABLISHMENT | file unclaimed discounts as one claim |
+| `GET /tax-claims`, `POST /tax-claims/{id}/approve` / `reject` | GOV | claim review |
+| `GET /admin/overview` | GOV | registry and claim totals (no personal data) |
+| `GET /admin/access-requests`, `POST .../{id}/approve` / `reject` | GOV | account requests |
+| `GET /admin/ledger/consistency`, `GET /admin/ledger/entries` | GOV | re-checks the hash chain |
+| `GET /me/id-card` | CITIZEN | *planned:* ID data + signed QR token |
+| `POST /verify` (QR token) | ESTABLISHMENT | *planned:* verify by scanning the QR instead of typing the card number |
 
 ---
 
@@ -181,6 +198,10 @@ Only the backend wallet holds `ISSUER_ROLE`. Discounts/claims stay off-chain (op
 
 Branching: simplified GitFlow (`main`, `develop`, `feature/<id>-<name>`, `hotfix/<name>`); PR + 1 approval + green CI to merge.
 
+> **Status (2026-12-04):** while the MVP foundation is being finished, the team commits directly to `main`
+> (CI runs on every push: backend tests + frontend build). The GitFlow rules, branch protection and the full
+> 5-phase pipeline start after the MVP, with the QR feature branch as the first one to go through them.
+
 | CI phase | Tools |
 |---|---|
 | 1 Checkout & setup | setup-java (Temurin 21, Gradle cache), setup-node (npm cache) |
@@ -208,8 +229,9 @@ Triggers: push to `feature/*` → 1–2 + unit tests · PR to `develop` → 1–
 
 ## 10. Build order
 
-1. Auth/roles + SC registration + LGU approval (Postgres only)
-2. Signed QR token + `/verify`
-3. Contract + Hardhat tests + outbox → chain
-4. Discounts → claims → government view
-5. Caching, rate limiting, consistency check, staging polish, load test
+1. Auth/roles + SC registration + LGU approval (Postgres only) — **done** (plus PWD, password reset, access requests)
+2. Signed QR token + `/verify` — **ID check by card number done**; signed QR token + scanning not yet
+3. Contract + Hardhat tests + outbox → chain — **Option A hash-chained ledger done**; contract not built (D9)
+4. Discounts → claims → government view — **done**
+5. Caching, rate limiting, consistency check, staging polish, load test — rate limiting + consistency check done;
+   caching and load test not yet
