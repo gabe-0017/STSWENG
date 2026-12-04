@@ -110,7 +110,7 @@ src/main/java/ph/civiccare/
   application/       # OUTSIDE: auth (login, password reset, access requests), outbox + ledger (OutboxProcessor, hash-chained ledger), demo seeder
   web/               # OUTSIDE: controllers, DTOs, GlobalExceptionHandler (@RestControllerAdvice)
   config/            # Security, CORS, cache, web3j, rate-limit beans
-contracts/           # Solidity: SeniorRegistry.sol, tests (*.t.sol), Hardhat config
+contracts/           # Solidity: SeniorRegistry.sol, tests, Hardhat config (NOT built: only if Option B, see D9)
 ```
 
 Conventions: domain classes override `equals/hashCode/toString`; use business methods (`approve()`,

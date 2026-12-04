@@ -306,7 +306,7 @@ function App() {
       )}
 
       {page === "home" && (
-        <HomePage openLogin={openLogin} setPage={setPage} goSection={goSection} />
+        <HomePage openLogin={openLogin} setPage={setPage} />
       )}
       {page === "login" && (
         <LoginPage
@@ -343,7 +343,7 @@ function App() {
           <strong>CivicCareID PH</strong>
         </div>
         
-        <span>© 2026 CivicCareID PH · Group 019 · Academic prototype, all data is synthetic</span>
+        <span>© 2026 CivicCareID PH · Group 19 · Academic prototype, all data is synthetic</span>
       </footer>
     </div>
   );
@@ -388,7 +388,7 @@ const portals = [
   },
 ];
 
-function HomePage({ openLogin, setPage, goSection }) {
+function HomePage({ openLogin, setPage }) {
   return (
     <main>
       {/* Hero */}
