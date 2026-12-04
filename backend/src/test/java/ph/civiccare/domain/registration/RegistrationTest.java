@@ -101,4 +101,26 @@ class RegistrationTest {
         assertThatThrownBy(() -> IdCard.issue(registration, "SC-2026-00000001", NOW, LocalDate.of(2031, 11, 10)))
                 .isInstanceOf(IllegalStateException.class);
     }
+
+    @Test
+    void approvedIdCanExpire() {
+        Registration registration = submitted();
+        registration.approve(REVIEWER, NOW);
+
+        registration.expire(NOW);
+
+        assertThat(registration.status()).isEqualTo(RegistrationStatus.EXPIRED);
+        assertThat(registration.isActive()).isFalse();
+    }
+
+    @Test
+    void onlyAnActiveIdCanExpire() {
+        Registration pending = submitted();
+        assertThatThrownBy(() -> pending.expire(NOW)).isInstanceOf(IllegalStatusTransitionException.class);
+
+        Registration revoked = submitted();
+        revoked.approve(REVIEWER, NOW);
+        revoked.revoke(REVIEWER, "Issued in error", NOW);
+        assertThatThrownBy(() -> revoked.expire(NOW)).isInstanceOf(IllegalStatusTransitionException.class);
+    }
 }

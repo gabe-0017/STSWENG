@@ -18,7 +18,8 @@ public record CivicCareProperties(
         @Valid @NotNull IdHmacSettings idHmac,
         @Valid @NotNull Cors cors,
         @Valid @NotNull IdCardSettings idCard,
-        @Valid @NotNull DemoData demoData) {
+        @Valid @NotNull DemoData demoData,
+        @Valid @NotNull QrSettings qr) {
 
     /** signingKey must be at least 32 characters (256 bits) for HS256. */
     public record Jwt(@NotNull @Size(min = 32) String signingKey, @NotNull Duration ttl) {
@@ -31,6 +32,13 @@ public record CivicCareProperties(
     }
 
     public record IdCardSettings(@Min(1) int validityYears) {
+    }
+
+    /**
+     * Key that signs the QR code on each ID card. Kept separate from the JWT key, so a login token can never pass
+     * as a QR code (or the other way round). At least 32 characters, like the other HMAC keys.
+     */
+    public record QrSettings(@NotNull @Size(min = 32) String signingKey) {
     }
 
     /** Seeds synthetic demo accounts on startup. Skipped when password is blank. */

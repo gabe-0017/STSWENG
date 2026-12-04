@@ -1,6 +1,7 @@
 # CivicCareID PH — Testing
 
-Group 19 · last updated 2026-12-04 · **76 automated tests, all passing**
+Group 19 · last updated 2026-12-05 · **98 automated tests** (76 at v0.1.0 + 22 for QR codes and the expiry job on
+`feature/qr-verification`)
 
 This file lists every test and check the project uses: what each one is, how many there are, what it proves, and
 where to find it. It also covers how the tests run automatically in CI and what is still planned. In this project,
@@ -15,12 +16,14 @@ phase it will use them to decide whether a change may deploy.
 
 | Level | Count | Automated? | Where |
 |---|---:|---|---|
-| Unit tests (pure Java, no Spring, no database) | 22 | Yes, every push | `backend/src/test/java/ph/civiccare/{domain,application,config}/` |
-| Unit tests with mocks (Mockito) | 11 | Yes, every push | `domain/registration/RegistrationServiceTest.java` |
-| Integration tests: application startup and schema | 1 | Yes, every push | `CivicCareApplicationTests.java` |
-| Integration tests: API flows (HTTP → security → service → real Postgres) | 42 | Yes, every push | `backend/src/test/java/ph/civiccare/web/*IntegrationTest.java` |
-| **Total JUnit tests** | **76** | | |
-| Build check: frontend compiles and bundles | 1 job | Yes, every push | `.github/workflows/ci.yml` (`frontend` job) |
+| Unit tests (pure Java, no Spring, no database) | 32 | Yes, every push | `backend/src/test/java/ph/civiccare/{domain,application,config}/` |
+| Unit tests with mocks (Mockito) | 12 | Yes, every push | `domain/registration/RegistrationServiceTest.java` |
+| Integration tests: application startup and schema | 1 | Pull requests, `develop`, `main`, tags | `CivicCareApplicationTests.java` |
+| Integration tests: API flows (HTTP → security → service → real Postgres) | 53 | Pull requests, `develop`, `main`, tags | `backend/src/test/java/ph/civiccare/web/*IntegrationTest.java` |
+| **Total JUnit tests** | **98** | | |
+| Code coverage (JaCoCo) | report | Every run of phase 4 | Run summary page + `coverage-report` artifact |
+| Static analysis: ESLint + `npm audit` | report-only | Every run of phase 2 | `frontend/eslint.config.js` |
+| Build check: frontend compiles and bundles, backend jar builds | 1 job | Every run of phase 3 | `.github/workflows/ci.yml` (`build` job) |
 | Smoke check: Render health check on each deploy | 1 | Yes, every deploy | `render.yaml` (`healthCheckPath`) |
 | Smoke test script: read-only | 6 checks | Yes: by hand from Actions or locally; after each deploy in the CI/CD phase | `scripts/smoke-test.mjs`, `.github/workflows/smoke.yml` (Section 5.3) |
 | Smoke test script: full role walkthrough (synthetic data) | +15 checks | Same, needs the `SMOKE_*` secrets | same |
@@ -28,25 +31,25 @@ phase it will use them to decide whether a change may deploy.
 
 ### By purpose (what a test protects)
 
-Each of the 76 tests appears once here, under its main purpose. The codes are used in the catalogue in Section 4.
+Each of the 98 tests appears once here, under its main purpose. The codes are used in the catalogue in Section 4.
 
 | | Purpose | Code | Unit | Integration | Total |
 |---|---|---|---:|---:|---:|
-| **Functional** | Business rules and workflows | `F-RULE` | 17 | 12 | **29** |
-| | Validation and error handling (bad input gets a clean 4xx) | `F-VAL` | 5 | 6 | **11** |
-| | Data integrity (duplicates, idempotency, tamper detection) | `F-DATA` | 7 | 5 | **12** |
-| **Non-functional** | Security: authentication and role-based access | `NF-SEC` | 0 | 13 | **13** |
-| | Privacy: minimal disclosure of personal data | `NF-PRIV` | 2 | 2 | **4** |
+| **Functional** | Business rules and workflows | `F-RULE` | 22 | 18 | **40** |
+| | Validation and error handling (bad input gets a clean 4xx) | `F-VAL` | 5 | 7 | **12** |
+| | Data integrity (duplicates, idempotency, tamper detection) | `F-DATA` | 8 | 6 | **14** |
+| **Non-functional** | Security: authentication, roles, forgery of QR codes | `NF-SEC` | 4 | 15 | **19** |
+| | Privacy: minimal disclosure of personal data | `NF-PRIV` | 3 | 3 | **6** |
 | | Reliability and abuse protection (rate limits) | `NF-REL` | 2 | 1 | **3** |
 | | Deployability and operability (starts, schema valid, site reachable) | `NF-OPS` | 0 | 4 | **4** |
-| | **Total** | | **33** | **43** | **76** |
+| | **Total** | | **44** | **54** | **98** |
 
-That is 52 functional and 24 non-functional tests. Performance (load) testing and static analysis are planned
-but not built yet (Section 7).
+That is 66 functional and 32 non-functional tests. Performance (load) testing is planned but not built yet
+(Section 7); static analysis runs report-only in phase 2.
 
 ### Regression
 
-All 76 tests together are the **regression suite**. GitHub Actions runs the whole suite on every push to `main`
+All 98 tests together are the **regression suite**. GitHub Actions runs the whole suite on every pull request, on `develop`, on `main`
 and on every pull request, so a change that breaks something that used to work shows up as a red ✗ on that
 commit. Section 6 covers this, including tests written to pin specific bugs that were fixed.
 
@@ -90,8 +93,8 @@ commit. Section 6 covers this, including tests written to pin specific bugs that
 ```
                  ▲   Manual: role walkthrough on a phone (to do)
                 ▲▲▲  Smoke: smoke-test script (6 / 21 checks), Render health check, contextLoads, frontend build
-             ▲▲▲▲▲▲▲ Integration: 43 tests, real HTTP + security + Postgres (Testcontainers)
-        ▲▲▲▲▲▲▲▲▲▲▲▲ Unit: 33 tests, milliseconds each, no database
+             ▲▲▲▲▲▲▲ Integration: 54 tests, real HTTP + security + Postgres (Testcontainers)
+        ▲▲▲▲▲▲▲▲▲▲▲▲ Unit: 44 tests, milliseconds each, no database
 ```
 
 The base is wide on purpose. The unit tests are fast and pin down exact rules (ages, status changes, ID number
@@ -104,9 +107,9 @@ several rules live in the database itself: unique indexes, check constraints and
 
 Paths are under `backend/src/test/java/ph/civiccare/`.
 
-### 4.1 Unit tests (33)
+### 4.1 Unit tests (44)
 
-#### `domain/registration/RegistrationTest.java` (9): the registration life cycle
+#### `domain/registration/RegistrationTest.java` (11): the registration life cycle
 Checks the status rules on the `Registration` entity directly.
 
 | Test | Checks that… | Code |
@@ -120,6 +123,8 @@ Checks the status rules on the `Registration` entity directly.
 | `cannotApproveRejected` | a rejected application can't be approved | F-RULE |
 | `cannotRevokeBeforeApproval` | only an approved ID can be revoked | F-RULE |
 | `idCardOnlyForActiveRegistration` | an ID card exists only for an active registration | F-RULE |
+| `approvedIdCanExpire` | an approved ID can become EXPIRED and is no longer active | F-RULE |
+| `onlyAnActiveIdCanExpire` | a pending or revoked registration cannot expire | F-RULE |
 
 #### `domain/registration/ValueObjectsTest.java` (7): small value types
 | Test | Checks that… | Code |
@@ -142,13 +147,25 @@ The system stores an HMAC fingerprint of each government ID number, never the nu
 | `fingerprintDependsOnSecretKey` | without the secret key, a fingerprint can't be recreated | NF-PRIV |
 | `matchesIndependentHmacSha256Value` | the result matches a value computed separately in Python | F-DATA |
 
+#### `application/QrTokenServiceTest.java` (8): the signed code in each ID card's QR
+| Test | Checks that… | Code |
+|---|---|---|
+| `codeReadsBackToTheSameCardAndValidity` | a code reads back to the same card and validity date | F-RULE |
+| `codeLastsExactlyAsLongAsTheCard` | the code expires at the end of the card's last valid day, Philippine time (boundary) | F-RULE |
+| `sameCardAlwaysGetsTheSameCode` | the code never changes, so a printed card keeps working | F-DATA |
+| `codeHoldsNoPersonalDataOrCardNumber` | the code contains no name, birth date, address, card number or ID fingerprint | NF-PRIV |
+| `alteredCodeIsRejected` | a code edited to name another card, or with a changed signature, is refused | NF-SEC |
+| `codeSignedWithAnotherKeyIsRejected` | a code signed with any other key is refused (forgery) | NF-SEC |
+| `tokenForAnotherPurposeIsRejectedEvenWithTheRightKey` | a token without the ID-card audience is refused | NF-SEC |
+| `unsignedAndMalformedCodesAreRejected` | unsigned (`alg: none`), garbage, empty and oversized input is refused | NF-SEC |
+
 #### `config/ratelimit/SlidingWindowLimiterTest.java` (2): abuse protection
 | Test | Checks that… | Code |
 |---|---|---|
 | `blocksAfterTheLimitAndAllowsAgainWhenTheWindowPasses` | requests over the limit are blocked, then allowed once the window passes | NF-REL |
 | `keysAreIndependent` | one user hitting the limit doesn't block another | NF-REL |
 
-#### `domain/registration/RegistrationServiceTest.java` (11): service with mocked dependencies
+#### `domain/registration/RegistrationServiceTest.java` (12): service with mocked dependencies
 Checks that the service makes the right calls to its dependencies (repositories, ledger outbox, audit log).
 The rules themselves are covered by `RegistrationTest`.
 
@@ -165,8 +182,9 @@ The rules themselves are covered by `RegistrationTest`.
 | `approveIssuesCardAndQueuesLedgerWrite` | approval issues a card and queues a ledger entry | F-RULE |
 | `rejectDoesNotTouchLedger` | a rejection writes nothing to the ledger | F-RULE |
 | `revokeQueuesLedgerWrite` | a revocation queues a ledger entry | F-RULE |
+| `expireDueExpiresQueuesLedgerWriteAndAudits` | the expiry job expires due IDs, queues a ledger entry and audits it as the system | F-RULE |
 
-### 4.2 Integration tests (43)
+### 4.2 Integration tests (54)
 
 All of these start the real application against a real Postgres (Testcontainers) and call the API over HTTP
 with real JWTs.
@@ -240,6 +258,25 @@ with real JWTs.
 | `unknownEmailLooksTheSameAndSendsNothing` | an unknown email gets the same reply, so it can't be used to discover accounts | NF-SEC |
 | `secondRequestWithinAMinuteSendsNoSecondEmail` | repeated requests don't flood someone's inbox | NF-REL |
 | `badTokensAndWeakPasswordsAreRejected` | bad links and weak passwords are refused, and failed tries don't use up the real link | F-VAL |
+
+#### `web/QrCodeFlowIntegrationTest.java` (8): QR codes, scanning and discounts on the scanned ID
+| Test | Checks that… | Code |
+|---|---|---|
+| `citizenGetsOneQrCodePerUsableCardAndOnlyTheirOwn` | a citizen gets a code for each approved card only (none for a pending one); others see none; shops get 403, no token 401 | NF-SEC |
+| `scanShowsOnlyTheMinimumAndTheDiscountIsTiedToTheCard` | a scan shows only the minimal result; a discount sent with the scanned code is recorded on that card and the citizen sees it | F-RULE |
+| `pwdScanHidesDisabilityAndAge` | scanning a PWD card never reveals the disability or the age | NF-PRIV |
+| `revokedCardsCodeStopsWorkingAtOnce` | a code issued before a revocation checks as NOT_ACTIVE and gets no discount | F-RULE |
+| `codeExpiresWithTheCard` | once the card's validity date has passed, its code checks as EXPIRED and gets no discount | F-RULE |
+| `alteredOrForeignCodesAreNotGenuine` | altered and foreign codes check as NOT_GENUINE and get no discount | NF-SEC |
+| `retryOfAScannedDiscountIsLoggedOnce` | a retried scanned discount (same `Idempotency-Key`) is recorded once | F-DATA |
+| `exactlyOneOfQrCodeOrCardNumberIsAccepted` | sending both or neither is a 400; typing the card number still works | F-VAL |
+
+#### `web/ExpiryIntegrationTest.java` (3): the daily expiry job
+| Test | Checks that… | Code |
+|---|---|---|
+| `idPastItsValidityDateIsExpiredAndWrittenToTheLedger` | an ID past its date becomes EXPIRED, checks as EXPIRED, loses its QR code, is audited, reaches the ledger (chain intact), and can be renewed | F-RULE |
+| `idsStillWithinTheirValidityAreLeftAlone` | an ID whose last valid day is today, and a new one, stay APPROVED (boundary) | F-RULE |
+| `revokedIdsAreNotTouched` | a revoked ID past its date stays REVOKED | F-RULE |
 
 #### `web/ApiPolishIntegrationTest.java` (1): clean errors
 | Test | Checks that… | Code |
@@ -358,8 +395,10 @@ human part: whether the screens, buttons and messages work on a real phone.
 ### How it runs
 | Trigger | What runs | Where to see it |
 |---|---|---|
-| Push to `main` | `backend` job (all 76 tests, Postgres in Docker on the runner) and `frontend` job (build), in parallel | GitHub → **Actions** tab → the run → each job's step log |
-| Any pull request | The same two jobs; the result shows on the PR | PR page, "Checks" section |
+| Push to `feature/**`, `bugfix/**`, `hotfix/**` | Phases 1–4 with the 44 unit tests only (fast feedback) | GitHub → **Actions** tab → the run |
+| Pull request into `develop` or `main` | Phases 1–4 with all 98 tests; test table + coverage on the run page | PR page, "Checks" section |
+| Push to `develop` (after a merge) | Phases 1–5: all 98 tests, then deploy to staging and the full smoke test | Actions tab → the run's summary |
+| Push to `main`, tag `v*` | Phases 1–4 with all 98 tests (release build) | Actions tab |
 | Locally | `cd backend && ./gradlew test` (needs Docker running) | `backend/build/reports/tests/test/index.html` (per-test HTML report) |
 
 As counted on 2026-12-04, CI had run 31 times: 26 green and 5 red, and the latest commit was green. Each red run is the regression suite flagging a broken push, which a later push then fixed.
@@ -374,10 +413,12 @@ These were added after a real problem was found, so it can't come back unnoticed
 
 Other tests guard known risks rather than bugs that actually happened. For example, `unknownSortFieldIsABadRequestNotAServerError` keeps a bad `sort` parameter from turning into a 500.
 
-### Known gap in the pipeline today
-Render deploys every push to `main` without waiting for CI, so a red build can still go live. The CI/CD phase
-fixes this by turning off auto-deploy and having GitHub Actions call Render's deploy hook only after all tests
-pass (see `Extras and Planning/Development logs.txt`, D13).
+### Deploy gate
+Phase 5 calls Render's deploy hook only after every test passed, then waits for the new commit and runs the smoke
+test. This takes effect once Render follows `develop` with auto-deploy off and `RENDER_DEPLOY_HOOK` is set
+(`DEVELOPMENT.md`, "CI/CD"). Until then Render still deploys every push to `main` by itself.
+Branch protection is not enforced (paid feature for private repositories), so "no merge while red" is a team
+agreement; the deploy gate does not depend on it.
 
 ---
 
@@ -385,26 +426,23 @@ pass (see `Extras and Planning/Development logs.txt`, D13).
 
 | Planned | Type | CI phase | Notes |
 |---|---|---|---|
-| Run the smoke script automatically after each deploy | Smoke (automated) | 5 Deploy | **Script and workflow built** (Section 5.3). Remaining: the deploy job calls `smoke.yml`, and the `SMOKE_*` secrets are added |
-| JaCoCo coverage report on each PR | Coverage | 4 Test | Shows which code no test touches |
-| Test summary + downloadable report in the Actions run | Reporting | 4 Test | Lists the 76 tests on the run page instead of only pass/fail |
-| Spotless / Checkstyle, ESLint | Static analysis | 2 Code quality | Formatting and common mistakes, before tests run |
-| `npm audit` / OWASP dependency check | Security (dependencies) | 2 Code quality | Known vulnerable libraries |
+| Run the smoke script automatically after each deploy | Smoke (automated) | 5 Deploy | **Built** in `ci.yml`; needs the `SMOKE_*` and `RENDER_DEPLOY_HOOK` secrets |
+| Spotless / Checkstyle | Static analysis | 2 Code quality | Java formatting; ESLint is built (report-only) |
+| OWASP dependency check | Security (dependencies) | 2 Code quality | `npm audit` is built (report-only); Java libraries not checked yet |
+| Make ESLint / `npm audit` blocking | Static analysis | 2 Code quality | Once the existing warnings are fixed |
 | Frontend tests (Vitest + React Testing Library) | Unit / component | 4 Test | The frontend has no tests today |
-| QR token tests: valid, expired, revoked, tampered | Functional + security | 4 Test | Part of the QR showcase feature (D13) |
 | Concurrent-edit test (two staff edit one registration) | Data integrity | 4 Test | Optimistic locking is built (`@Version`) but has no test of its own |
 | Rate-limit filter over HTTP (a 429 after the limit) | Reliability | 4 Test | The limiter logic is unit-tested; the filter is switched off in tests |
-| Daily expiry job tests | Functional | 4 Test | When the job is built |
 | k6 load test on ID verification | Performance | Separate run | From the plan; keep before/after numbers |
 | Browser end-to-end tests (e.g. Playwright) | End-to-end | Optional | Would automate most of the role walkthrough |
-| Hardhat tests + Slither | Smart-contract | Contract jobs | Only if the team chooses Option B (D9) |
+| Hardhat tests + Slither | Smart-contract | Contract jobs | Not planned: D9 chose Option A; only if the contract is ever built |
 
 ---
 
 ## 8. Running the tests
 
 ```bash
-# Backend: all 76 tests (Docker must be running for Testcontainers)
+# Backend: all 98 tests (Docker must be running for Testcontainers)
 cd backend
 ./gradlew test                       # Windows: gradlew.bat test
 # Report: backend/build/reports/tests/test/index.html

@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import ph.civiccare.domain.discount.DiscountService;
 import ph.civiccare.domain.discount.DiscountService.LoggedDiscount;
+import ph.civiccare.domain.discount.IdReference;
 import ph.civiccare.domain.discount.IdVerificationService;
 import ph.civiccare.web.common.CurrentUser;
 import ph.civiccare.web.common.PageResponse;
@@ -49,7 +50,7 @@ public class DiscountController {
     /** Always 200 for a well-formed request: the outcome says whether the ID is valid. */
     @PostMapping("/id-verifications")
     VerificationResponse verify(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody VerifyIdRequest body) {
-        return VerificationResponse.from(verification.verify(CurrentUser.id(jwt), body.cardNumber()));
+        return VerificationResponse.from(verification.verify(CurrentUser.id(jwt), body.id()));
     }
 
     /**
@@ -61,14 +62,14 @@ public class DiscountController {
                                      @RequestHeader(IDEMPOTENCY_KEY_HEADER) String idempotencyKey,
                                      @Valid @RequestBody LogDiscountRequest body) {
         UUID establishmentId = CurrentUser.id(jwt);
+        IdReference id = body.id();
         LoggedDiscount logged;
         try {
-            logged = discounts.log(establishmentId, idempotencyKey, body.cardNumber(), body.category(),
-                    body.purchaseAmount());
+            logged = discounts.log(establishmentId, idempotencyKey, id, body.category(), body.purchaseAmount());
         } catch (DataIntegrityViolationException e) {
             // Two identical requests arrived together and the other one stored the discount first
-            logged = discounts.replay(establishmentId, idempotencyKey, body.cardNumber(), body.category(),
-                    body.purchaseAmount()).orElseThrow(() -> e);
+            logged = discounts.replay(establishmentId, idempotencyKey, id, body.category(), body.purchaseAmount())
+                    .orElseThrow(() -> e);
         }
         ResponseEntity.BodyBuilder response = ResponseEntity.status(HttpStatus.CREATED);
         if (logged.replayed()) {
