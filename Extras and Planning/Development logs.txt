@@ -11,8 +11,9 @@ Contents
 
 Related files (all in "Extras and Planning/" unless noted):
   IMPLEMENTATION_CHECKLIST.txt (feature status), database-schema.png (database diagram, redraw with
-  schema_diagram.py), CivicCareID_Development-Plan.docx (full plan), DEVELOPMENT.md (copy of the root
-  DEVELOPMENT.md: how to run, endpoints, deploy), README.md at the repo root (condensed plan + status notes).
+  schema_diagram.py), CivicCareID_Development-Plan.docx (full plan), DEVELOPMENT.md (how to run, endpoints,
+  deploy, smoke test), TESTING.md (every test), RELEASE_NOTES_v0.1.0.md, README.md at the repo root
+  (condensed plan + status notes).
 
 
 ======================================================================
@@ -110,9 +111,19 @@ D12. PWD / ID data not yet in the schema                                   [OPEN
     f) Optional extras from the national PWD form (disability cause, certifying physician, blood
        type). Left out on purpose unless the LGU needs them (data minimization).
 
-D13. CI/CD showcase: the QR feature branch                                 [PLANNED, starts after the MVP]
-    Idea: once the MVP is done, the first new feature goes through the full pipeline from the plan
-    (Section 12), so the panel can see CI/CD working end to end.
+D13. MVP scope and the CI/CD showcase (QR codes)                           [DECIDED 2026-12-04]
+    TEAM DECISION: the MVP (release v0.1.0) is the system as it stands, WITHOUT QR codes. Signed QR
+    codes are deliberately moved out of the MVP and will be built after the v0.1.0 release as the
+    first feature to go through the full GitFlow + CI/CD workflow, to showcase it end to end.
+    - Why: the plan's Sprint 2 listed signed QR tokens inside the MVP. The team chose to keep them
+      out so that one real, self-contained feature is developed the "proper" way (feature branch,
+      pull request, review, automated checks, automatic deploy) and can be shown to the panel,
+      instead of being one more direct commit to main.
+    - What the MVP already covers without QR: establishments verify an ID by typing its card number
+      (POST /id-verifications), with the same minimal, privacy-preserving result (D3).
+    - Known limitation of v0.1.0, to state in its release notes: card numbers can be typed or guessed
+      (mitigated by rate limits and the audit log); the signed QR token removes this.
+    - Anyone reading the plan should treat this entry as the reason QR is not in v0.1.0.
 
     Which feature: ID verification already exists (card-number check, D3). What is missing is the
     QR part, so the showcase branch is feature/<id>-qr-codes:
@@ -163,7 +174,7 @@ D13. CI/CD showcase: the QR feature branch                                 [PLAN
       Demo script: push -> quick checks run; open PR -> full suite + coverage comment; teammate
         reviews and approves; merge -> automatic deploy to Render; scan the QR on the live site.
         Optional: push a deliberately failing test first to show the PR turning red, then fix it.
-      End of sprint: PR develop -> main, tag v0.1.0 (release build).
+      End of sprint: PR develop -> main, tag v0.2.0 (release build; v0.1.0 is the MVP, tagged on main).
 
 
 ======================================================================
@@ -245,6 +256,19 @@ Frontend team (main, before 2026-11-23)
     idempotency_key). A retry or double tap with the same key returns the first discount
     (Idempotent-Replayed: true) instead of logging it twice; the same key with a different discount is
     409. The shop screen sends one key per discount and reuses it on retry. 5 new tests (76 in total).
+  - Team decision recorded (D13): the MVP / v0.1.0 ships without QR codes; QR is built afterwards as
+    the CI/CD showcase feature.
+  - TESTING.md added (Extras and Planning/): all 76 tests by level (33 unit, 43 integration) and purpose (52 functional,
+    24 non-functional), the non-JUnit checks, regression/CI, and planned testing.
+  - Smoke test script (scripts/smoke-test.mjs, no npm packages) + workflow (.github/workflows/smoke.yml,
+    run by hand from the Actions tab; reusable by the deploy job later). Read-only mode: 6 public checks.
+    --full: every role with synthetic data (15 more checks), needs SMOKE_* staff-account secrets.
+    Verified locally: 6/6 and 21/21 passed. To do: SMOKE_* secrets + a dedicated smoke shop account.
+  - Duplicate DEVELOPMENT.md resolved: the root copy was removed; "Extras and Planning/DEVELOPMENT.md"
+    is the only one (README and frontend/README point to it).
+  - Pre-commit sanity check: clean build, 76/76 tests, frontend build, npm audit 0 vulnerabilities,
+    live security headers (HSTS, nosniff, X-Frame-Options DENY, no-store on the API) OK. .env.example now
+    lists every variable the app reads.
 
 
 ======================================================================
@@ -260,8 +284,6 @@ Frontend team (main, before 2026-11-23)
   - Rate limits are kept in memory: they reset when the app restarts. Fine for one free instance.
   - Card numbers can be guessed; the 30 checks/min limit and the audit log are the only protection
     until QR tokens exist.
-  - Two DEVELOPMENT.md files: the root one is the one teammates edit; the copy in
-    "Extras and Planning/" must be re-copied after changes (last synced 2026-12-04).
   - Render deploys every push to main even when CI is red -> D13 (deploy hook after CI passes).
   - /swagger-ui.html and /v3/api-docs are public on staging. Fine for the demo; a conscious choice.
   - README still describes the smart contract (Option B) as primary -> D9.
@@ -294,7 +316,7 @@ Frontend team (main, before 2026-11-23)
   Step 5  QR codes - the CI/CD showcase branch (D13)
           feature/<id>-qr-codes -> PR into develop: signed QR token, GET /me/id-card, real QR on the
           digital ID, scan-to-verify on the Verify screen, tests. Merge deploys automatically.
-          End of sprint: develop -> main, tag v0.1.0.
+          End of sprint: develop -> main, tag v0.2.0 (v0.1.0 = the MVP).
 
   Later   Smart contract if D9 = Option B (Hardhat tests, Slither, Sepolia, Etherscan link, contract
           jobs in CI); Caffeine cache + eviction on revoke; amend; k6 load test; optional column

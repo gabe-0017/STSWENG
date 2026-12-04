@@ -4,7 +4,8 @@
 > Paste it into your agent's context / workspace instructions. The full rationale and detail live in
 > `Extras and Planning/CivicCareID_Development-Plan.docx` — this file and that plan describe the **same** architecture.
 > Where the code currently differs from the plan, this file says so (see "Status" notes). How to run the
-> project and the full endpoint list: `DEVELOPMENT.md`. Progress: `Extras and Planning/IMPLEMENTATION_CHECKLIST.txt`.
+> project and the full endpoint list: `Extras and Planning/DEVELOPMENT.md`. Every test: `Extras and Planning/TESTING.md`.
+> Progress: `Extras and Planning/IMPLEMENTATION_CHECKLIST.txt`.
 
 **Course:** STSWENG (Advanced Software Engineering) · **Team:** Group 19 · **Version:** 1.1 (Dec 2026)
 
@@ -79,7 +80,8 @@ Postgres. Only the `ChainGateway` implementation changes; the domain `LedgerServ
 | Container | Docker multi-stage, `eclipse-temurin:21-jre` |
 | Hosting | **Render** (one Docker web service: React frontend + API) · **Neon** (Postgres) |
 | CI/CD | **GitHub Actions** (`.github/workflows/ci.yml`), 5 phases — see §8 |
-| Testing | JUnit 5, Mockito, **Testcontainers** (Postgres), Hardhat Solidity/TS tests, JaCoCo, k6 (load) |
+| Testing | JUnit 5, Mockito, **Testcontainers** (Postgres), Hardhat Solidity/TS tests, JaCoCo, k6 (load) — *built: JUnit, Mockito,
+  Testcontainers (76 tests) and a smoke-test script; JaCoCo and k6 planned; Hardhat only with Option B* |
 
 **Explicitly NOT used:** microservices, Kubernetes, separate API gateway product, Redis, Kafka/RabbitMQ,
 IPFS, Hyperledger Fabric, Rust, personal data on-chain, smart contracts for discounts/claims.
@@ -146,7 +148,7 @@ Conventions: domain classes override `equals/hashCode/toString`; use business me
 
 ## 6. API (v1, prefix `/api/v1`)
 
-Summary of what is built (full list with request bodies: `DEVELOPMENT.md`). Rows marked *planned* do not exist yet.
+Summary of what is built (full list with request bodies: `Extras and Planning/DEVELOPMENT.md`). Rows marked *planned* do not exist yet.
 
 | Method & path | Role | Notes |
 |---|---|---|
@@ -231,7 +233,8 @@ Triggers: push to `feature/*` → 1–2 + unit tests · PR to `develop` → 1–
 ## 10. Build order
 
 1. Auth/roles + SC registration + LGU approval (Postgres only) — **done** (plus PWD, password reset, access requests)
-2. Signed QR token + `/verify` — **ID check by card number done**; signed QR token + scanning not yet
+2. Signed QR token + `/verify` — **ID check by card number done**; signed QR token + scanning moved out of the
+   MVP by team decision: built after v0.1.0 as the first feature through GitFlow + CI/CD (D13 in the development logs)
 3. Contract + Hardhat tests + outbox → chain — **Option A hash-chained ledger done**; contract not built (D9)
 4. Discounts → claims → government view — **done**
 5. Caching, rate limiting, consistency check, staging polish, load test — rate limiting + consistency check done;

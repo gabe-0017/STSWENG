@@ -1,0 +1,65 @@
+name: Smoke test
+
+# Checks that a deployed copy of CivicCareID PH works end to end (scripts/smoke-test.mjs).
+#   - Run it by hand: Actions tab -> "Smoke test" -> Run workflow.
+#   - Later, the deploy job of the CI/CD pipeline calls it right after each deploy (workflow_call).
+# The results appear as a table on the run's summary page.
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: Site to test
+        default: https://civiccareid-ph.onrender.com
+        required: true
+      mode:
+        description: "read-only creates nothing; full runs every role with synthetic data (needs the SMOKE_* secrets)"
+        type: choice
+        options: [read-only, full]
+        default: read-only
+  workflow_call:
+    inputs:
+      base_url:
+        type: string
+        required: true
+      mode:
+        type: string
+        default: full
+    secrets:
+      SMOKE_LGU_EMAIL: { required: false }
+      SMOKE_LGU_PASSWORD: { required: false }
+      SMOKE_SHOP_EMAIL: { required: false }
+      SMOKE_SHOP_PASSWORD: { required: false }
+      SMOKE_ADMIN_EMAIL: { required: false }
+      SMOKE_ADMIN_PASSWORD: { required: false }
+
+# Two full runs at once would race to file the same shop's claim
+concurrency:
+  group: smoke-test
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Smoke test
+        env:
+          BASE_URL: ${{ inputs.base_url }}
+          MODE: ${{ inputs.mode }}
+          SMOKE_LGU_EMAIL: ${{ secrets.SMOKE_LGU_EMAIL }}
+          SMOKE_LGU_PASSWORD: ${{ secrets.SMOKE_LGU_PASSWORD }}
+          SMOKE_SHOP_EMAIL: ${{ secrets.SMOKE_SHOP_EMAIL }}
+          SMOKE_SHOP_PASSWORD: ${{ secrets.SMOKE_SHOP_PASSWORD }}
+          SMOKE_ADMIN_EMAIL: ${{ secrets.SMOKE_ADMIN_EMAIL }}
+          SMOKE_ADMIN_PASSWORD: ${{ secrets.SMOKE_ADMIN_PASSWORD }}
+        run: |
+          if [ "$MODE" = "full" ]; then
+            node scripts/smoke-test.mjs "$BASE_URL" --full
+          else
+            node scripts/smoke-test.mjs "$BASE_URL"
+          fi

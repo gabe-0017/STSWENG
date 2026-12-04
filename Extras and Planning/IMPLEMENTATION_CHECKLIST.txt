@@ -16,7 +16,8 @@ Last updated: 2026-12-04 (evening)
 [x] Spring profiles: dev, staging, test
 [x] .gitignore, .dockerignore, .env.example, .editorconfig, backend/.gitattributes
 [x] Root Dockerfile builds frontend + backend into one image
-[x] DEVELOPMENT.md (how to run, demo accounts, all endpoints, deploy, ledger, rate limits)
+[x] Extras and Planning/DEVELOPMENT.md (how to run, demo accounts, all endpoints, deploy, ledger, rate limits,
+    smoke test); the only copy
 [x] Database diagram (Extras and Planning/database-schema.png, redrawn for 001-010)
 [x] Row-level security on every table (004, and in each new table of 005-009)
 [x] Git repository on GitHub (main; direct commits until the MVP is done, see 7b)
@@ -30,7 +31,8 @@ Last updated: 2026-12-04 (evening)
 [x] Neon staging database
 [x] Render service up (the link opens)
 [x] Frontend served by the same Render service as the API (single URL)
-[~] Smoke test of the live site: public checks pass (site, health, DB, API errors); role walkthrough to do
+[~] Smoke test of the live site: public checks pass; scripts/smoke-test.mjs --full ready (needs staff accounts);
+    phone walkthrough of the screens still to do
 [ ] Demo accounts / data for presentations decided (D10)
 
 
@@ -84,7 +86,8 @@ Last updated: 2026-12-04 (evening)
 [x] POST /id-verifications by card number: only {outcome, recordType, seniorAgeConfirmed, validUntil}
 [x] ID checks written to the audit log
 [x] Rate limiting on ID checks (30 per minute per shop account)
-QR codes - the CI/CD showcase branch, after the MVP (see 7b and Development logs D13)
+QR codes - moved out of the MVP by team decision (Development logs D13): built after v0.1.0 as the
+CI/CD showcase branch (see 7b)
 [ ] Built on feature/<id>-qr-codes and merged into develop through a reviewed PR
 [ ] GET /me/id-card with signed QR token
 [ ] Real QR code on the digital ID
@@ -118,6 +121,10 @@ Only if Option B is chosen:
     password reset, access requests, ledger, API polish
 [x] Tests that the frontend files load without login (GET and HEAD)
 [x] 76 tests, all passing (run locally 2026-12-04 with the idempotency change)
+[x] TESTING.md: every test by level and purpose, counts, CI, gaps and plans
+[x] Smoke test script (scripts/smoke-test.mjs): read-only + --full role walkthrough, verified locally
+[x] Smoke test workflow (.github/workflows/smoke.yml): run by hand from the Actions tab
+[ ] SMOKE_* GitHub secrets + dedicated smoke accounts (LGU, shop, admin) on staging
 [ ] k6 load test
 
 
@@ -143,13 +150,14 @@ Phases
 [ ] 2 Code quality: Spotless / Checkstyle, ESLint, npm audit / OWASP dependency check
 [~] 3 Build: frontend build runs; ./gradlew build -x test and artifact upload not yet
 [~] 4 Test: backend tests run; JaCoCo coverage report posted on the PR not yet
-[ ] 5 Deploy: Render deploy hook on develop
+[ ] 5 Deploy: Render deploy hook on develop, then the smoke test (smoke.yml via workflow_call)
 [ ] Contract jobs (hardhat compile/test, Slither, Sepolia) only if D9 = Option B
 
 Showcase
 [ ] PR 1: ci/five-phase-pipeline -> develop
 [ ] PR 2: feature/<id>-qr-codes -> develop, CI green, reviewed, auto-deployed, smoke-tested
-[ ] First sprint release: PR develop -> main, tag v0.1.0
+[ ] MVP release: tag v0.1.0 on main + GitHub Release (before develop is created)
+[ ] First sprint release after the MVP: PR develop -> main, tag v0.2.0 (includes QR codes)
 
 
 8. REMAINING MVP GAPS AND LATER ITEMS

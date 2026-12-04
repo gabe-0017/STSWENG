@@ -56,6 +56,19 @@ cd backend
 ./gradlew test     # unit tests + integration tests (Testcontainers starts its own Postgres)
 ```
 
+Smoke test of a running copy (local or deployed; Node 18+, no npm install). Every test is described in
+`Extras and Planning/TESTING.md`.
+
+```bash
+node scripts/smoke-test.mjs https://civiccareid-ph.onrender.com      # read-only: creates nothing
+# Full walkthrough of every role with synthetic data (needs three staff accounts):
+SMOKE_LGU_EMAIL=... SMOKE_LGU_PASSWORD=... SMOKE_SHOP_EMAIL=... SMOKE_SHOP_PASSWORD=... SMOKE_ADMIN_EMAIL=... SMOKE_ADMIN_PASSWORD=... node scripts/smoke-test.mjs http://localhost:8080 --full
+```
+
+Locally with the `dev` profile the demo accounts work (`lgu@`, `establishment@`, `admin@civiccare.test`,
+password `Demo1234!`). On GitHub: Actions tab -> **Smoke test** -> Run workflow (full mode reads the same names as
+repository secrets).
+
 ## Try the flow with curl
 
 ```bash

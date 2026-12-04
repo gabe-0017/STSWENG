@@ -7,7 +7,7 @@ A responsive React + Vite prototype for the CivicCareID PH academic project.
 - npm
 
 ## Run locally
-1. Start the backend first (see `DEVELOPMENT.md` at the repo root). Login and registration need it.
+1. Start the backend first (see `Extras and Planning/DEVELOPMENT.md`). Login and registration need it.
    The local backend creates sample accounts for each role; their emails and password are listed there too.
 2. Open a terminal in the `frontend` folder.
 3. Install dependencies:
