@@ -2570,6 +2570,8 @@ function VerifyPanel({ onLogged }) {
   const [logging, setLogging] = useState(false);
   const [flash, setFlash] = useState("");
   const [confirmLog, setConfirmLog] = useState(false);
+  // One Idempotency-Key per discount: a retry of the same discount reuses it, so it is never logged twice
+  const pendingDiscount = useRef(null);
 
   async function check(e) {
     e.preventDefault();
@@ -2596,11 +2598,18 @@ function VerifyPanel({ onLogged }) {
   async function record() {
     setLogging(true);
     setError("");
+    const body = { cardNumber: cardNumber.trim(), category, purchaseAmount: Number(amount) };
+    const signature = JSON.stringify(body);
+    if (pendingDiscount.current?.signature !== signature) {
+      pendingDiscount.current = { signature, key: crypto.randomUUID() };
+    }
     try {
       const saved = await api("/discounts", {
         method: "POST",
-        body: { cardNumber: cardNumber.trim(), category, purchaseAmount: Number(amount) },
+        body,
+        headers: { "Idempotency-Key": pendingDiscount.current.key },
       });
+      pendingDiscount.current = null;
       setFlash(`Recorded a ${peso(saved.discountAmount)} discount on a ${peso(saved.purchaseAmount)} purchase.`);
       setResult(null);
       setCardNumber("");

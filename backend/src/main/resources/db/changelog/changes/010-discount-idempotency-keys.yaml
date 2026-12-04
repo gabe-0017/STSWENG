@@ -1,0 +1,17 @@
+databaseChangeLog:
+  - changeSet:
+      id: 010-add-discount-idempotency-keys
+      author: group019
+      comment: >
+        The client sends an Idempotency-Key with every discount it logs. A retry or double tap with the same
+        key returns the first result instead of recording the discount twice. Rows logged before this change
+        have no key (NULL values never clash in a unique constraint).
+      changes:
+        - addColumn:
+            tableName: discount_transactions
+            columns:
+              - column: { name: idempotency_key, type: varchar(100) }
+        - addUniqueConstraint:
+            tableName: discount_transactions
+            columnNames: establishment_id, idempotency_key
+            constraintName: uq_discounts_establishment_idempotency_key

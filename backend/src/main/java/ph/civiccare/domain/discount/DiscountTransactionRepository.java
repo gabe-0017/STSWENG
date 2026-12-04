@@ -3,6 +3,7 @@ package ph.civiccare.domain.discount;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -13,6 +14,8 @@ import org.springframework.data.repository.query.Param;
 public interface DiscountTransactionRepository extends JpaRepository<DiscountTransaction, UUID> {
 
     Page<DiscountTransaction> findByEstablishmentId(UUID establishmentId, Pageable pageable);
+
+    Optional<DiscountTransaction> findByEstablishmentIdAndIdempotencyKey(UUID establishmentId, String idempotencyKey);
 
     long countByEstablishmentId(UUID establishmentId);
 

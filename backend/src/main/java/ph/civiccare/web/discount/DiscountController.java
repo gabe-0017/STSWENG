@@ -1,20 +1,24 @@
 package ph.civiccare.web.discount;
 
 import jakarta.validation.Valid;
+import java.util.UUID;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import ph.civiccare.domain.discount.DiscountService;
+import ph.civiccare.domain.discount.DiscountService.LoggedDiscount;
 import ph.civiccare.domain.discount.IdVerificationService;
 import ph.civiccare.web.common.CurrentUser;
 import ph.civiccare.web.common.PageResponse;
@@ -31,6 +35,8 @@ import ph.civiccare.web.discount.DiscountDtos.VerifyIdRequest;
 public class DiscountController {
 
     private static final int MAX_PAGE_SIZE = 100;
+    static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
+    static final String REPLAYED_HEADER = "Idempotent-Replayed";
 
     private final IdVerificationService verification;
     private final DiscountService discounts;
@@ -46,11 +52,29 @@ public class DiscountController {
         return VerificationResponse.from(verification.verify(CurrentUser.id(jwt), body.cardNumber()));
     }
 
+    /**
+     * Requires an Idempotency-Key header (one new key per discount, reused on retries). A repeat of an earlier
+     * request returns the same 201 response with Idempotent-Replayed: true, and nothing new is recorded.
+     */
     @PostMapping("/discounts")
-    @ResponseStatus(HttpStatus.CREATED)
-    DiscountView log(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody LogDiscountRequest body) {
-        return DiscountView.from(discounts.log(
-                CurrentUser.id(jwt), body.cardNumber(), body.category(), body.purchaseAmount()));
+    ResponseEntity<DiscountView> log(@AuthenticationPrincipal Jwt jwt,
+                                     @RequestHeader(IDEMPOTENCY_KEY_HEADER) String idempotencyKey,
+                                     @Valid @RequestBody LogDiscountRequest body) {
+        UUID establishmentId = CurrentUser.id(jwt);
+        LoggedDiscount logged;
+        try {
+            logged = discounts.log(establishmentId, idempotencyKey, body.cardNumber(), body.category(),
+                    body.purchaseAmount());
+        } catch (DataIntegrityViolationException e) {
+            // Two identical requests arrived together and the other one stored the discount first
+            logged = discounts.replay(establishmentId, idempotencyKey, body.cardNumber(), body.category(),
+                    body.purchaseAmount()).orElseThrow(() -> e);
+        }
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(HttpStatus.CREATED);
+        if (logged.replayed()) {
+            response.header(REPLAYED_HEADER, "true");
+        }
+        return response.body(DiscountView.from(logged.transaction()));
     }
 
     /** The caller's own discounts, newest first. */

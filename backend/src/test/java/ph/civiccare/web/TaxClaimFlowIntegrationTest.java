@@ -142,6 +142,7 @@ class TaxClaimFlowIntegrationTest {
 
     private void logDiscount(String amount) throws Exception {
         mvc.perform(withToken(post("/api/v1/discounts"), shopToken)
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"cardNumber\":\"%s\",\"category\":\"MEDICINE\",\"purchaseAmount\":%s}"
                                 .formatted(cardNumber, amount)))

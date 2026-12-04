@@ -4,6 +4,7 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -67,7 +68,7 @@ class DiscountFlowIntegrationTest {
                 .andExpect(jsonPath("$.birthDate").doesNotExist())
                 .andExpect(jsonPath("$.address").doesNotExist());
 
-        mvc.perform(withToken(post("/api/v1/discounts"), shopToken)
+        mvc.perform(postDiscount(shopToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(discountJson(cardNumber, "MEDICINE", "1250.50")))
                 .andExpect(status().isCreated())
@@ -111,7 +112,7 @@ class DiscountFlowIntegrationTest {
                 .andExpect(jsonPath("$.outcome").value("NOT_FOUND"))
                 .andExpect(jsonPath("$.recordType").value(nullValue()));
 
-        mvc.perform(withToken(post("/api/v1/discounts"), shopToken)
+        mvc.perform(postDiscount(shopToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(discountJson("SC-0000-00000000", "FOOD_AND_DINING", "500.00")))
                 .andExpect(status().isBadRequest())
@@ -134,7 +135,7 @@ class DiscountFlowIntegrationTest {
                 .andExpect(jsonPath("$.outcome").value("NOT_ACTIVE"))
                 .andExpect(jsonPath("$.recordType").value(nullValue()));
 
-        mvc.perform(withToken(post("/api/v1/discounts"), shopToken)
+        mvc.perform(postDiscount(shopToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(discountJson(cardNumber, "GROCERIES", "300.00")))
                 .andExpect(status().isBadRequest());
@@ -145,7 +146,7 @@ class DiscountFlowIntegrationTest {
         String cardNumber = approvedCard(seniorJson("1950-06-01", randomGovId()));
 
         for (String amount : new String[] {"0", "-5.00", "10.123"}) {
-            mvc.perform(withToken(post("/api/v1/discounts"), shopToken)
+            mvc.perform(postDiscount(shopToken)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(discountJson(cardNumber, "OTHER", amount)))
                     .andExpect(status().isBadRequest());
@@ -167,7 +168,7 @@ class DiscountFlowIntegrationTest {
     @Test
     void historyIsPerEstablishment() throws Exception {
         String cardNumber = approvedCard(seniorJson("1950-06-01", randomGovId()));
-        mvc.perform(withToken(post("/api/v1/discounts"), shopToken)
+        mvc.perform(postDiscount(shopToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(discountJson(cardNumber, "TRANSPORT", "100.00")))
                 .andExpect(status().isCreated());
@@ -185,7 +186,7 @@ class DiscountFlowIntegrationTest {
         String registrationId = submitWith(citizenToken, seniorJson("1950-06-01", randomGovId()));
         String cardNumber = approve(registrationId);
 
-        mvc.perform(withToken(post("/api/v1/discounts"), shopToken)
+        mvc.perform(postDiscount(shopToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(discountJson(cardNumber, "MEDICINE", "1000.00")))
                 .andExpect(status().isCreated());
@@ -209,7 +210,111 @@ class DiscountFlowIntegrationTest {
                 .andExpect(status().isForbidden());
     }
 
+    @Test
+    void retryWithSameKeyLogsTheDiscountOnce() throws Exception {
+        String cardNumber = approvedCard(seniorJson("1950-06-01", randomGovId()));
+        String key = UUID.randomUUID().toString();
+        String json = discountJson(cardNumber, "MEDICINE", "500.00");
+
+        String first = mvc.perform(postDiscount(shopToken, key).contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isCreated())
+                .andExpect(header().doesNotExist("Idempotent-Replayed"))
+                .andReturn().getResponse().getContentAsString();
+        // Same key again, as after a network retry or a double tap: same answer, nothing new recorded
+        mvc.perform(postDiscount(shopToken, key).contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.id").value(JsonPath.<String>read(first, "$.id")))
+                .andExpect(jsonPath("$.discountAmount").value(100.00));
+
+        mvc.perform(withToken(get("/api/v1/discounts/summary"), shopToken))
+                .andExpect(jsonPath("$.totalTransactions").value(1))
+                .andExpect(jsonPath("$.totalDiscountGiven").value(100.00));
+    }
+
+    @Test
+    void sameKeyForADifferentDiscountIsRefused() throws Exception {
+        String cardNumber = approvedCard(seniorJson("1950-06-01", randomGovId()));
+        String key = UUID.randomUUID().toString();
+        mvc.perform(postDiscount(shopToken, key).contentType(MediaType.APPLICATION_JSON)
+                        .content(discountJson(cardNumber, "MEDICINE", "500.00")))
+                .andExpect(status().isCreated());
+
+        mvc.perform(postDiscount(shopToken, key).contentType(MediaType.APPLICATION_JSON)
+                        .content(discountJson(cardNumber, "MEDICINE", "750.00")))
+                .andExpect(status().isConflict());
+
+        mvc.perform(withToken(get("/api/v1/discounts/summary"), shopToken))
+                .andExpect(jsonPath("$.totalTransactions").value(1));
+    }
+
+    @Test
+    void keysAreScopedPerEstablishmentAndANewKeyLogsAgain() throws Exception {
+        String cardNumber = approvedCard(seniorJson("1950-06-01", randomGovId()));
+        String key = UUID.randomUUID().toString();
+        String json = discountJson(cardNumber, "GROCERIES", "200.00");
+        mvc.perform(postDiscount(shopToken, key).contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isCreated());
+
+        // Another shop may happen to use the same key: it is a separate discount
+        String otherEmail = "shop-" + UUID.randomUUID() + "@civiccare.test";
+        authService.createAccount(otherEmail, PASSWORD, "Other Shop", Role.ESTABLISHMENT);
+        mvc.perform(postDiscount(login(otherEmail), key).contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isCreated())
+                .andExpect(header().doesNotExist("Idempotent-Replayed"));
+
+        // A genuinely new purchase of the same amount gets a new key and is recorded
+        mvc.perform(postDiscount(shopToken).contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isCreated());
+        mvc.perform(withToken(get("/api/v1/discounts/summary"), shopToken))
+                .andExpect(jsonPath("$.totalTransactions").value(2));
+    }
+
+    @Test
+    void missingOrMalformedKeyIsRejected() throws Exception {
+        String cardNumber = approvedCard(seniorJson("1950-06-01", randomGovId()));
+        String json = discountJson(cardNumber, "OTHER", "100.00");
+
+        mvc.perform(withToken(post("/api/v1/discounts"), shopToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isBadRequest());
+        mvc.perform(postDiscount(shopToken, "not a valid key!").contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isBadRequest());
+
+        mvc.perform(withToken(get("/api/v1/discounts/summary"), shopToken))
+                .andExpect(jsonPath("$.totalTransactions").value(0));
+    }
+
+    @Test
+    void replayStillAnswersAfterTheIdIsRevoked() throws Exception {
+        String registrationId = submit(seniorJson("1950-06-01", randomGovId()));
+        String cardNumber = approve(registrationId);
+        String key = UUID.randomUUID().toString();
+        String json = discountJson(cardNumber, "TRANSPORT", "80.00");
+        mvc.perform(postDiscount(shopToken, key).contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isCreated());
+
+        mvc.perform(withToken(post("/api/v1/registrations/" + registrationId + "/revoke"), lguToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"Issued in error\"}"))
+                .andExpect(status().isOk());
+
+        // The retry refers to the discount given before the revocation, so it is answered, not refused
+        mvc.perform(postDiscount(shopToken, key).contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Idempotent-Replayed", "true"));
+    }
+
     // ---- helpers -----------------------------------------------------------------------------
+
+    /** POST /discounts with a fresh Idempotency-Key, as the frontend sends for each new discount. */
+    private static MockHttpServletRequestBuilder postDiscount(String token) {
+        return postDiscount(token, UUID.randomUUID().toString());
+    }
+
+    private static MockHttpServletRequestBuilder postDiscount(String token, String idempotencyKey) {
+        return withToken(post("/api/v1/discounts"), token).header("Idempotency-Key", idempotencyKey);
+    }
 
     private String approvedCard(String registrationJson) throws Exception {
         return approve(submit(registrationJson));

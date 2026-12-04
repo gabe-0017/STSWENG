@@ -1,4 +1,4 @@
-"""Draws the CivicCareID PH database schema (migrations 001-009) as a PNG.
+"""Draws the CivicCareID PH database schema (migrations 001-010) as a PNG.
 
 Usage (from the repo root): python "Extras and Planning/schema_diagram.py" "Extras and Planning/database-schema.png"
 Needs matplotlib. Update TABLES / FKS below when a new migration changes the schema.
@@ -62,7 +62,8 @@ TABLES = {
         ("id", "uuid", "PK"), ("id_card_id", "uuid", "FK"), ("establishment_id", "uuid", "FK"),
         ("record_type", "varchar(10)", ""), ("category", "varchar(30)", ""),
         ("purchase_amount", "numeric(12,2)", ""), ("discount_amount", "numeric(12,2)", ""),
-        ("created_at", "timestamptz", ""), ("version", "bigint", ""), ("claim_id", "uuid", "FK")]),
+        ("created_at", "timestamptz", ""), ("version", "bigint", ""), ("claim_id", "uuid", "FK"),
+        ("idempotency_key", "varchar(100)", "UQ*")]),
     "tax_claims": (32.5, 19.6, True, [
         ("id", "uuid", "PK"), ("establishment_id", "uuid", "FK"), ("status", "varchar(20)", ""),
         ("transaction_count", "int", ""), ("total_discount", "numeric(14,2)", ""),
@@ -76,7 +77,7 @@ TABLES = {
 
 MIGRATION = {
     "users": "001", "citizens": "002", "registrations": "002", "id_cards": "002",
-    "chain_outbox": "003", "audit_log": "003", "discount_transactions": "005, 006",
+    "chain_outbox": "003", "audit_log": "003", "discount_transactions": "005, 006, 010",
     "tax_claims": "006", "password_reset_tokens": "007", "ledger_entries": "008", "access_requests": "009",
 }
 
@@ -117,7 +118,7 @@ ax.set_ylim(0, 32)
 ax.axis("off")
 fig.patch.set_facecolor("white")
 
-ax.text(21.5, 31.2, "CivicCareID PH - Database Schema (Liquibase migrations 001-009)",
+ax.text(21.5, 31.2, "CivicCareID PH - Database Schema (Liquibase migrations 001-010)",
         ha="center", va="center", fontsize=20, fontweight="bold", color="#222")
 ax.text(21.5, 30.5,
         "PostgreSQL (Neon staging) · every table has row-level security enabled · drawn from main as of 2026-12-04",
@@ -203,7 +204,7 @@ ax.add_patch(FancyBboxPatch((lx, ly - 2.3), 8.6, 2.6, boxstyle="round,pad=0.15",
 ax.add_patch(Rectangle((lx + 0.2, ly - 0.25), 0.7, 0.35, facecolor=ORIG, zorder=5))
 ax.text(lx + 1.1, ly - 0.08, "Migrations 001-004 (registry core)", fontsize=9.5, va="center", zorder=5)
 ax.add_patch(Rectangle((lx + 0.2, ly - 0.85), 0.7, 0.35, facecolor=NEW, zorder=5))
-ax.text(lx + 1.1, ly - 0.68, "Migrations 005-009 (added Dec 2-3)", fontsize=9.5, va="center", zorder=5)
+ax.text(lx + 1.1, ly - 0.68, "Migrations 005-010 (added Dec 2-4)", fontsize=9.5, va="center", zorder=5)
 ax.plot([lx + 0.2, lx + 0.9], [ly - 1.28] * 2, color=FK_COL, lw=1.5, zorder=5)
 ax.text(lx + 1.1, ly - 1.28, "Foreign key (arrow points to parent)", fontsize=9.5, va="center", zorder=5)
 ax.plot([lx + 0.2, lx + 0.9], [ly - 1.85] * 2, color=LOGICAL, lw=1.5, ls=(0, (4, 3)), zorder=5)
@@ -223,7 +224,8 @@ notes = [
     "password_reset_tokens stores only a SHA-256 hash of each link.",
     "access_requests become real users rows when a GOV_ADMIN approves them. "
     "audit_log.actor_id / target_id point at users / ID cards / registrations.",
-    "Every entity table has a version column (JPA @Version, optimistic locking).",
+    "discount_transactions: UQ* = UNIQUE (establishment_id, idempotency_key), so a retried request is never logged twice. "
+    "Every entity table has a version column.",
 ]
 ax.add_patch(FancyBboxPatch((11.5, 0.45), 30, 4.05, boxstyle="round,pad=0.15",
                             facecolor="#fffdf3", edgecolor="#d6c98c", zorder=4))

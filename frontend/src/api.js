@@ -25,8 +25,8 @@ function expire() {
   window.dispatchEvent(new Event("ccid:logout"));
 }
 
-export async function api(path, { method = "GET", body, auth = true } = {}) {
-  const headers = {};
+export async function api(path, { method = "GET", body, auth = true, headers: extraHeaders = {} } = {}) {
+  const headers = { ...extraHeaders };
   if (body) headers["Content-Type"] = "application/json";
 
   if (auth) {

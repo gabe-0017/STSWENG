@@ -1,6 +1,6 @@
 CivicCareID PH - Implementation Checklist (Group 19)
 Based on CivicCareID_Development-Plan.docx and the MVP order of work
-Last updated: 2026-12-04
+Last updated: 2026-12-04 (evening)
 
 [x] = done   [~] = partly done   [ ] = not started
 
@@ -10,14 +10,15 @@ Last updated: 2026-12-04
 [x] Spring Boot 4.1.2 / Java 21 backend with Gradle wrapper
 [x] DDD package layout (domain / application / web / config)
 [x] docker-compose.yml with local Postgres
-[x] Liquibase migrations 001-009 (users, citizens, registrations, id_cards, chain_outbox, audit_log,
-    discount_transactions, tax_claims, password_reset_tokens, ledger_entries, access_requests)
+[x] Liquibase migrations 001-010 (users, citizens, registrations, id_cards, chain_outbox, audit_log,
+    discount_transactions, tax_claims, password_reset_tokens, ledger_entries, access_requests;
+    010 adds discount idempotency keys)
 [x] Spring profiles: dev, staging, test
 [x] .gitignore, .dockerignore, .env.example, .editorconfig, backend/.gitattributes
 [x] Root Dockerfile builds frontend + backend into one image
 [x] DEVELOPMENT.md (how to run, demo accounts, all endpoints, deploy, ledger, rate limits)
-[x] Database diagram (Extras and Planning/database-schema.png, redrawn for 001-009)
-[x] Row-level security on every table (004, and in each of 005-009)
+[x] Database diagram (Extras and Planning/database-schema.png, redrawn for 001-010)
+[x] Row-level security on every table (004, and in each new table of 005-009)
 [x] Git repository on GitHub (main; direct commits until the MVP is done, see 7b)
 [ ] GitHub Projects board (issue ids used in branch names: feature/<id>-<name>)
 
@@ -29,7 +30,7 @@ Last updated: 2026-12-04
 [x] Neon staging database
 [x] Render service up (the link opens)
 [x] Frontend served by the same Render service as the API (single URL)
-[ ] Smoke test of the live site, every role (see Development logs, step 2)
+[~] Smoke test of the live site: public checks pass (site, health, DB, API errors); role walkthrough to do
 [ ] Demo accounts / data for presentations decided (D10)
 
 
@@ -113,10 +114,10 @@ Only if Option B is chosen:
 [x] Domain unit tests (status rules, BirthDate, GovIdNumber, IdHmac, rate limiter)
 [x] Mockito tests (RegistrationService calls ledger and audit correctly)
 [x] HMAC test against an independently computed value
-[x] Testcontainers integration tests: registration, discounts, tax claims, password reset,
-    access requests, ledger, API polish
+[x] Testcontainers integration tests: registration, discounts (incl. idempotency), tax claims,
+    password reset, access requests, ledger, API polish
 [x] Tests that the frontend files load without login (GET and HEAD)
-[x] 72 tests, all passing in CI on the latest commit (392e9a5)
+[x] 76 tests, all passing (run locally 2026-12-04 with the idempotency change)
 [ ] k6 load test
 
 
@@ -156,7 +157,7 @@ Showcase
 [x] Discount logging (flat 20%, server re-checks the ID)
 [x] Tax relief claims (file, approve, reject; rejected discounts can be refiled)
 [x] Government claim review and registry overview
-[ ] Idempotency-Key on POST /discounts (prevents double-logging a discount)
+[x] Idempotency-Key on POST /discounts (a retry or double tap never logs a discount twice)
 [ ] LGU list beyond the QC-OSCA demo option (D8)
 [ ] Optional column encryption for personal data
 [ ] PWD schema extras if wanted (D12)

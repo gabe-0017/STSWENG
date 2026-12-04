@@ -1,7 +1,7 @@
 CivicCareID PH - Development Logs
 =================================
 Team: Group 19
-Last updated: 2026-12-04
+Last updated: 2026-12-04 (evening)
 
 Contents
   1. Decisions and questions for the team
@@ -28,8 +28,7 @@ D1. PWD IDs: build now or later?                                         [DECIDE
 
 D2. Group number                                                          [DECIDED 2026-12-04]
     Group 19. Updated in README.md and in the plan (.docx title page, intro and document author).
-    - The website footer says "Group 019" (same number). Changing it to "Group 19" is a one-line edit
-      in frontend/src/App.jsx; left to whoever edits App.jsx next, to avoid clashing with uploads.
+    - The website footer now says "Group 19" too (commit 778bf8c).
     - Migrations 001-003 keep "author: group05" and must NOT be changed: Liquibase identifies each
       changeset by id + author + file, so changing the author makes it look like a new changeset and
       the app fails to start on the existing Neon database. New migrations use group019.
@@ -42,12 +41,12 @@ D3. Establishment "Verify ID" screen                                      [DECID
     Still to come: scanning a signed QR code instead of typing the number (D13, step 5).
 
 D4. Database schema: who owns it and how is it changed?                   [DECIDED, with a rule to keep]
-    - Schema lives in Liquibase migrations (backend/src/main/resources/db/changelog), 001-009 today:
+    - Schema lives in Liquibase migrations (backend/src/main/resources/db/changelog), 001-010 today:
       users, citizens, registrations, id_cards, chain_outbox, audit_log, discount_transactions,
       tax_claims, password_reset_tokens, ledger_entries, access_requests (see database-schema.png).
     - RULE: never edit a migration that has already run anywhere; add a new file (010, 011, ...).
       Otherwise Liquibase refuses to start against existing databases (checksum error).
-      Migrations 005-009 followed this rule, and each new table turns on row-level security.
+      Migrations 005-010 followed this rule, and each new table turns on row-level security.
 
 D5. Branching and pull request rules                                       [DECIDED 2026-12-04]
     - Until the MVP is complete, the team keeps committing directly to main to build a solid
@@ -146,7 +145,7 @@ D13. CI/CD showcase: the QR feature branch                                 [PLAN
       tag v* on main ....................... phases 1-5, release build
 
     Today vs the plan
-      - Done: phase 1, backend tests (72), frontend build (ci.yml, on push to main + any PR).
+      - Done: phase 1, backend tests (76), frontend build (ci.yml, on push to main + any PR).
       - Missing: develop branch, branch protection, per-event triggers, phase 2, build artifacts,
         JaCoCo, phase 5. Render is live, so CD has a target once the deploy hook is set up.
 
@@ -225,7 +224,7 @@ Frontend team (main, before 2026-11-23)
   - Rate limiting (in-house sliding window) on ID checks, discounts, login, sign-up, password reset
     and access requests. Error handler refactor.
   - Root DEVELOPMENT.md recreated with all new endpoints (the moved copy fell behind).
-  - Tests: 45 -> 72. CI green on the last commit (392e9a5); three intermediate pushes were red.
+  - Tests: 45 -> 71. CI green on the last commit (392e9a5); three intermediate pushes were red.
 
 2026-12-04 - Review and docs refresh (this update)
   - Group number confirmed as Group 19 (D2): README and plan updated.
@@ -235,14 +234,23 @@ Frontend team (main, before 2026-11-23)
     /id-verifications, no QR / Caffeine / Idempotency-Key yet), API table updated, build order status.
   - This file and IMPLEMENTATION_CHECKLIST.txt updated; D3 and D5 decided; D13 retargeted to QR codes.
   - Render: the service is up and its link opens (smoke test still to do, step 2).
+  - Correction: the test count was 71, not 72 (an earlier count also matched @TestConfiguration).
+
+2026-12-04 - Live check, discount idempotency, final cleanup
+  - Read-only check of https://civiccareid-ph.onrender.com: site, health, database, API errors and
+    security headers all OK; it runs the latest commit. Finding: Render auto-deploys every push to main
+    without waiting for CI, so a red build can go live (fixed by the deploy hook in the CI/CD phase).
+  - Unused branches deleted on GitHub (Backend, repo-cleanup).
+  - POST /discounts now requires an Idempotency-Key header (migration 010: unique establishment_id +
+    idempotency_key). A retry or double tap with the same key returns the first discount
+    (Idempotent-Replayed: true) instead of logging it twice; the same key with a different discount is
+    409. The shop screen sends one key per discount and reuses it on retry. 5 new tests (76 in total).
 
 
 ======================================================================
 3. OPEN ISSUES FOUND
 ======================================================================
   - Digital ID shows a QR icon placeholder, not a real QR code -> D13, step 5.
-  - POST /discounts has no Idempotency-Key (the plan requires one): a double click or retry logs the
-    same discount twice, and it then counts towards a tax claim -> step 3.
   - No daily expiry job: expired cards are already rejected by date at the counter, but their status
     never changes to EXPIRED (dashboards count them as approved) -> step 3.
   - Ledger: two approvals at nearly the same moment can both try to write the same sequence number.
@@ -253,11 +261,12 @@ Frontend team (main, before 2026-11-23)
   - Card numbers can be guessed; the 30 checks/min limit and the audit log are the only protection
     until QR tokens exist.
   - Two DEVELOPMENT.md files: the root one is the one teammates edit; the copy in
-    "Extras and Planning/" must be re-copied after changes (or keep only one, team's choice).
+    "Extras and Planning/" must be re-copied after changes (last synced 2026-12-04).
+  - Render deploys every push to main even when CI is red -> D13 (deploy hook after CI passes).
+  - /swagger-ui.html and /v3/api-docs are public on staging. Fine for the demo; a conscious choice.
   - README still describes the smart contract (Option B) as primary -> D9.
-  - Website footer "Group 019" vs "Group 19" (cosmetic) -> D2.
   - frontend/.gitignore has leading spaces (harmless: the root .gitignore covers node_modules/ and dist/).
-  - Old branches: repo-cleanup (local + origin) and Backend can be deleted.
+  - Old branches: deleted on GitHub; delete the local copies too (git fetch --prune, git branch -D).
 
 
 ======================================================================
@@ -273,7 +282,7 @@ Frontend team (main, before 2026-11-23)
           Confirm PUBLIC_BASE_URL and BOOTSTRAP_ADMIN_* are set; decide on demo accounts (D10).
 
   Step 3  Finish the MVP (still committing to main, D5)
-          - Idempotency-Key on POST /discounts (new migration 010 for the unique column).
+          - Idempotency-Key on POST /discounts ......................... DONE (2026-12-04)
           - Daily expiry job (APPROVED -> EXPIRED after valid_until, queued to the ledger).
           - Decide D9 (Option A final, or add the contract) and D8 b-d.
           - Fix whichever open issues the team considers MVP.

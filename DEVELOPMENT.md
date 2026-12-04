@@ -89,7 +89,7 @@ curl -s "$B/registrations?status=SUBMITTED" -H "Authorization: Bearer $TOKEN"
 | `POST /api/v1/registrations/{id}/reject` | LGU | `{reason}` |
 | `POST /api/v1/registrations/{id}/revoke` | LGU, GOV | `{reason}`, queues chain write |
 | `POST /api/v1/id-verifications` | ESTABLISHMENT | `{cardNumber}` -> `{outcome: VALID\|EXPIRED\|NOT_ACTIVE\|NOT_FOUND, recordType, seniorAgeConfirmed, validUntil}`; never returns name, birth date, address or disability |
-| `POST /api/v1/discounts` | ESTABLISHMENT | `{cardNumber, category, purchaseAmount}`; re-checks the ID on the server, stores a flat 20% discount |
+| `POST /api/v1/discounts` | ESTABLISHMENT | `{cardNumber, category, purchaseAmount}` plus a required `Idempotency-Key` header (a new UUID per discount, reused when retrying). Re-checks the ID on the server and stores a flat 20% discount. Repeating a key returns the first result (201 with `Idempotent-Replayed: true`) without logging it again; the same key with a different discount is 409 |
 | `GET /api/v1/discounts?page=&size=` | ESTABLISHMENT | Own discount history, newest first |
 | `GET /api/v1/discounts/summary` | ESTABLISHMENT | `{totalTransactions, transactionsToday, totalDiscountGiven}` |
 | `GET /api/v1/me/discounts?page=&size=` | CITIZEN | Discounts recorded on the citizen's own IDs, newest first, with the establishment name |

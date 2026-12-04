@@ -132,7 +132,8 @@ Conventions: domain classes override `equals/hashCode/toString`; use business me
    job sends pending rows to the contract (batched), marks `CONFIRMED`, retries on failure.
    UI shows "Approved – pending on-chain" until confirmed.
 6. **Idempotent discounts:** `POST /discounts` requires `Idempotency-Key` header (unique column).
-   Money is `BigDecimal` inside a `Money` value object. *(Not built yet: a double-submitted discount is logged twice.)*
+   Money is `BigDecimal` inside a `Money` value object. *(Built: unique `(establishment_id, idempotency_key)`, migration 010;
+   a repeat returns the first result with `Idempotent-Replayed: true`. Money is plain `BigDecimal`, no `Money` type yet.)*
 7. **Scheduled jobs:** outbox processor (10–30 s), daily expiry job, nightly chain-consistency check.
    *(Built: outbox processor runs right after each approval/revoke plus an hourly retry sweep, so the free Neon
    database can sleep; consistency check is on demand. No daily expiry job yet.)*
@@ -161,7 +162,7 @@ Summary of what is built (full list with request bodies: `DEVELOPMENT.md`). Rows
 | `POST /registrations/{id}/reject` | LGU | reason required |
 | `POST /registrations/{id}/revoke` | LGU, GOV | → outbox → ledger |
 | `POST /id-verifications` | ESTABLISHMENT | by card number; minimal result; rate limited (30/min) |
-| `POST /discounts`, `GET /discounts`, `GET /discounts/summary` | ESTABLISHMENT | flat 20% discount, re-checks the ID |
+| `POST /discounts`, `GET /discounts`, `GET /discounts/summary` | ESTABLISHMENT | flat 20% discount, re-checks the ID; `Idempotency-Key` required |
 | `GET /me/discounts`, `GET /me/discounts/summary` | CITIZEN | discounts on own IDs |
 | `GET /tax-claims/unclaimed`, `POST /tax-claims`, `GET /tax-claims/mine` | ESTABLISHMENT | file unclaimed discounts as one claim |
 | `GET /tax-claims`, `POST /tax-claims/{id}/approve` / `reject` | GOV | claim review |

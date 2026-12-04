@@ -44,9 +44,14 @@ public class IdVerificationService {
     record Lookup(VerificationResult result, UUID cardId) {
     }
 
+    /** Card numbers are accepted in any case and with stray spaces. */
+    static String normalizeCardNumber(String cardNumber) {
+        return Require.notBlank(cardNumber, "cardNumber").trim().toUpperCase(Locale.ROOT);
+    }
+
     /** Runs inside the caller's transaction. */
     Lookup lookup(String cardNumber) {
-        String normalized = Require.notBlank(cardNumber, "cardNumber").trim().toUpperCase(Locale.ROOT);
+        String normalized = normalizeCardNumber(cardNumber);
         IdCard card = idCards.findByCardNumber(normalized).orElse(null);
         if (card == null) {
             return new Lookup(VerificationResult.withoutDetails(VerificationOutcome.NOT_FOUND), null);

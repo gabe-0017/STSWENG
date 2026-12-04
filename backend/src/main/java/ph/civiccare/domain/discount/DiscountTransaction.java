@@ -48,6 +48,10 @@ public class DiscountTransaction {
     @Column(name = "claim_id")
     private UUID claimId;
 
+    /** Client-supplied key that makes logging this discount safe to retry. Null on rows logged before keys existed. */
+    @Column(name = "idempotency_key", length = 100)
+    private String idempotencyKey;
+
     @Version
     private Long version;
 
@@ -55,8 +59,10 @@ public class DiscountTransaction {
     }
 
     DiscountTransaction(UUID idCardId, UUID establishmentId, RecordType recordType, DiscountCategory category,
-                        BigDecimal purchaseAmount, BigDecimal discountAmount, Instant createdAt) {
+                        BigDecimal purchaseAmount, BigDecimal discountAmount, Instant createdAt,
+                        String idempotencyKey) {
         this.id = UUID.randomUUID();
+        this.idempotencyKey = Require.notBlank(idempotencyKey, "idempotencyKey");
         this.idCardId = Require.notNull(idCardId, "idCardId");
         this.establishmentId = Require.notNull(establishmentId, "establishmentId");
         this.recordType = Require.notNull(recordType, "recordType");
@@ -100,6 +106,16 @@ public class DiscountTransaction {
 
     public UUID claimId() {
         return claimId;
+    }
+
+    public String idempotencyKey() {
+        return idempotencyKey;
+    }
+
+    /** True when a repeated request (same key) asks for exactly this discount again. */
+    boolean sameRequestAs(UUID otherIdCardId, DiscountCategory otherCategory, BigDecimal otherPurchase) {
+        return idCardId.equals(otherIdCardId) && category == otherCategory
+                && purchaseAmount.compareTo(otherPurchase) == 0;
     }
 
     public void fileUnder(UUID claim) {
