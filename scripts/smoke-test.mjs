@@ -7,10 +7,9 @@
  * Read-only by default: public checks that create nothing (site, health, security of the API).
  *
  * --full also runs every role through its main task with SYNTHETIC data:
- *   citizen signs up and applies -> LGU approves -> citizen gets the ID's QR code -> shop scans it and logs a
- *   discount (twice with the same Idempotency-Key, recorded once) -> ledger entry confirmed and chain intact ->
- *   shop files a tax claim -> government admin approves it -> LGU revokes the test ID, which the shop then sees as
- *   NOT_ACTIVE both by QR code and by card number.
+ *   citizen signs up and applies -> LGU approves -> shop checks the ID and logs a discount (twice with the same
+ *   Idempotency-Key, recorded once) -> ledger entry confirmed and chain intact -> shop files a tax claim ->
+ *   government admin approves it -> LGU revokes the test ID, which the shop then sees as NOT_ACTIVE.
  *
  *   It needs three existing staff accounts, given as environment variables (never as arguments, never committed):
  *     SMOKE_LGU_EMAIL,   SMOKE_LGU_PASSWORD     an LGU_STAFF account
@@ -252,22 +251,18 @@ async function fullWalkthrough({ lgu, shop, admin }) {
     return state.cardNumber;
   });
 
-  await check("Citizen sees the approved ID and its QR code", async () => {
+  await check("Citizen sees the approved ID", async () => {
     const res = await call("GET", "/me/registration", 200, { token: state.citizenToken });
     expect(res.json.status === "APPROVED", `status is ${res.json.status}`);
     expect(res.json.idCard?.cardNumber === state.cardNumber, "the citizen sees a different card number");
-    const cards = await call("GET", "/me/id-cards", 200, { token: state.citizenToken });
-    const card = cards.json.find((c) => c.registrationId === state.registrationId);
-    expect(typeof card?.qrToken === "string" && card.qrToken.length > 50, "no QR code for the approved ID");
-    state.qrToken = card.qrToken;
   });
 
   section("Establishment");
 
-  await check("Shop scans the QR code and sees only the minimum (no name, birth date or address)", async () => {
+  await check("Shop checks the ID and sees only the minimum (no name, birth date or address)", async () => {
     state.shopToken = await login(shop.email, shop.password, "ESTABLISHMENT");
     const res = await call("POST", "/id-verifications", 200,
-      { token: state.shopToken, body: { qrToken: state.qrToken } });
+      { token: state.shopToken, body: { cardNumber: state.cardNumber.toLowerCase() } });
     expect(res.json.outcome === "VALID", `outcome is ${res.json.outcome}`);
     expect(res.json.seniorAgeConfirmed === true, "senior age not confirmed");
     const allowed = ["outcome", "recordType", "seniorAgeConfirmed", "validUntil"];
@@ -275,12 +270,12 @@ async function fullWalkthrough({ lgu, shop, admin }) {
     expect(extra.length === 0, `the check discloses more than it should: ${extra.join(", ")}`);
   });
 
-  await check("Shop logs a 20% discount on the scanned ID", async () => {
+  await check("Shop logs a 20% discount", async () => {
     state.discountKey = randomUUID();
     const res = await call("POST", "/discounts", 201, {
       token: state.shopToken,
       headers: { "Idempotency-Key": state.discountKey },
-      body: { qrToken: state.qrToken, category: "MEDICINE", purchaseAmount: 100.0 },
+      body: { cardNumber: state.cardNumber, category: "MEDICINE", purchaseAmount: 100.0 },
     });
     expect(Number(res.json.discountAmount) === 20, `discount is ${res.json.discountAmount}, expected 20.00`);
     state.discountId = res.json.id;
@@ -290,7 +285,7 @@ async function fullWalkthrough({ lgu, shop, admin }) {
     const res = await call("POST", "/discounts", 201, {
       token: state.shopToken,
       headers: { "Idempotency-Key": state.discountKey },
-      body: { qrToken: state.qrToken, category: "MEDICINE", purchaseAmount: 100.0 },
+      body: { cardNumber: state.cardNumber, category: "MEDICINE", purchaseAmount: 100.0 },
     });
     expect(res.headers.get("idempotent-replayed") === "true", "the retry was not marked Idempotent-Replayed");
     expect(res.json.id === state.discountId, "the retry created a different discount");
@@ -353,12 +348,9 @@ async function fullWalkthrough({ lgu, shop, admin }) {
     const res = await call("POST", `/registrations/${state.registrationId}/revoke`, 200,
       { token: state.lguToken, body: { reason: `Automated smoke test ${RUN} - synthetic record` } });
     expect(res.json.status === "REVOKED", `status is ${res.json.status}`);
-    const byQr = await call("POST", "/id-verifications", 200,
-      { token: state.shopToken, body: { qrToken: state.qrToken } });
-    expect(byQr.json.outcome === "NOT_ACTIVE", `a revoked ID's QR code checks as ${byQr.json.outcome}`);
-    const byNumber = await call("POST", "/id-verifications", 200,
+    const verify = await call("POST", "/id-verifications", 200,
       { token: state.shopToken, body: { cardNumber: state.cardNumber } });
-    expect(byNumber.json.outcome === "NOT_ACTIVE", `a revoked ID's card number checks as ${byNumber.json.outcome}`);
+    expect(verify.json.outcome === "NOT_ACTIVE", `a revoked ID checks as ${verify.json.outcome}`);
   });
 }
 

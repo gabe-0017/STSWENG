@@ -50,11 +50,14 @@ Browser ── HTTPS ──► ONE Docker web service on Render (single URL, no 
                                      stores idHmac → {status, recordType, validUntil}
 ```
 
-**Decided (D9, 2026-12-05): Option A is final.** The ledger is an append-only, hash-chained `ledger_entries` table
-in Postgres: `OutboxProcessor` moves `chain_outbox` rows into it, and `GET /admin/ledger/consistency` re-checks the
-whole chain. **Option B (a Solidity smart contract) is kept as a possible future idea**, not planned work. It would
-only replace the body of `OutboxProcessor.append` with a contract call; the domain `LedgerService` interface and the
-rest of the app stay the same. The diagram above shows where the contract would sit. No Caffeine cache yet.
+**Primary option = Option B (smart contract)** — matches our CI plan.
+**Fallback = Option A:** replace the contract with an append-only, hash-chained `ledger_entry` table in
+Postgres. Only the `ChainGateway` implementation changes; the domain `LedgerService` interface stays the same.
+
+> **Status (2026-12-04): Option A is what is built.** `OutboxProcessor` moves `chain_outbox` rows into the
+> hash-chained `ledger_entries` table; `GET /admin/ledger/consistency` re-checks the chain. No Caffeine cache yet.
+> Whether to also build the smart contract (Option B) is an open team decision (D9 in the development logs);
+> switching means replacing the body of `OutboxProcessor.append` with a contract call.
 
 ---
 
@@ -70,17 +73,18 @@ rest of the app stay the same. The diagram above shows where the contract would 
 | Migrations | **Liquibase** (`db/changelog` in `main/resources`) |
 | Caching | Spring Cache + **Caffeine** (no Redis) — *not added yet* |
 | Rate limiting | Built as a small in-house sliding-window `RateLimitFilter` (instead of Bucket4j) on ID checks, discounts, login, sign-up, password reset and access requests |
-| Ledger | **Option A (built):** hash-chained `ledger_entries` table (SHA-256), outbox + integrity check |
-| Blockchain (future idea only, D9) | Solidity + Hardhat + OpenZeppelin AccessControl; web3j; Slither; Sepolia testnet |
-| QR | Signed token (JWS HMAC-SHA256, Nimbus JOSE, own key) · drawn with **qrcode.react**, scanned with **qr-scanner** |
+| Blockchain | **Solidity** + **Hardhat 3** + **OpenZeppelin AccessControl**; **web3j** Java wrapper; **Slither** static analysis |
+| Chains | Local `npx hardhat node` (dev/CI) · **Sepolia testnet** via Alchemy/Infura (staging) |
+| QR | Frontend library, or **ZXing** if generated server-side |
 | Health / metrics | Spring Boot Actuator |
 | Container | Docker multi-stage, `eclipse-temurin:21-jre` |
 | Hosting | **Render** (one Docker web service: React frontend + API) · **Neon** (Postgres) |
-| CI/CD | **GitHub Actions** (`.github/workflows/ci.yml`), 5 phases, deploy via Render deploy hook — see §8 |
-| Testing | JUnit 5, Mockito, **Testcontainers** (Postgres), **JaCoCo**, ESLint, smoke-test script; k6 (load) planned |
+| CI/CD | **GitHub Actions** (`.github/workflows/ci.yml`), 5 phases — see §8 |
+| Testing | JUnit 5, Mockito, **Testcontainers** (Postgres), Hardhat Solidity/TS tests, JaCoCo, k6 (load) — *built: JUnit, Mockito,
+  Testcontainers (76 tests) and a smoke-test script; JaCoCo and k6 planned; Hardhat only with Option B* |
 
 **Explicitly NOT used:** microservices, Kubernetes, separate API gateway product, Redis, Kafka/RabbitMQ,
-IPFS, Hyperledger Fabric, Rust, personal data on a ledger, smart contracts for discounts/claims.
+IPFS, Hyperledger Fabric, Rust, personal data on-chain, smart contracts for discounts/claims.
 
 ---
 
@@ -101,14 +105,14 @@ Inside `backend/`:
 ```
 src/main/java/ph/civiccare/
   domain/            # INSIDE: entities, value objects, repositories, domain services
-    registration/    Citizen, Registration, RegistrationStatus, IdCard, IdCardTokens (QR port), BirthDate(VO), IdHmac(VO), GovIdNumber(VO)
-    discount/        DiscountTransaction, DiscountService, IdVerificationService (what an establishment may learn), IdReference
+    registration/    Citizen, Registration, RegistrationStatus, IdCard, BirthDate(VO), IdHmac(VO), GovIdNumber(VO)
+    discount/        DiscountTransaction, DiscountService, IdVerificationService (what an establishment may learn)
     claim/           TaxClaim, ClaimStatus, TaxClaimService
     ledger/          LedgerService (interface: the domain does not know it is a blockchain)
-  application/       # OUTSIDE: auth, QR tokens (QrTokenService), outbox + ledger, daily expiry job (ExpiryScheduler), demo seeder
+  application/       # OUTSIDE: auth (login, password reset, access requests), outbox + ledger (OutboxProcessor, hash-chained ledger), demo seeder
   web/               # OUTSIDE: controllers, DTOs, GlobalExceptionHandler (@RestControllerAdvice)
   config/            # Security, CORS, cache, web3j, rate-limit beans
-contracts/           # NOT built. Only if the smart contract (Option B) is ever taken up, see D9
+contracts/           # Solidity: SeniorRegistry.sol, tests, Hardhat config (NOT built: only if Option B, see D9)
 ```
 
 Conventions: domain classes override `equals/hashCode/toString`; use business methods (`approve()`,
@@ -119,30 +123,22 @@ Conventions: domain classes override `equals/hashCode/toString`; use business me
 ## 5. Key implementation rules (agents: follow these)
 
 1. **State machine:** `SUBMITTED → APPROVED → (AMENDED) → EXPIRED | REVOKED`, plus `SUBMITTED → REJECTED`.
-   Only transitions out of `SUBMITTED` into `APPROVED`, and later `AMENDED/REVOKED/EXPIRED`, go to the ledger.
-   *(Built: APPROVED, REJECTED, REVOKED and EXPIRED. AMENDED is reserved.)*
+   Only transitions out of `SUBMITTED` into `APPROVED`, and later `AMENDED/REVOKED/EXPIRED`, go to the chain.
    Use JPA `@Version` (optimistic locking) on `Registration`.
 2. **Duplicate detection:** `idHmac = HMAC-SHA256(secretKey, normalizedGovIdNumber)`. **Never a plain hash**
    (ID numbers are brute-forceable). Unique index in Postgres; same value is the on-chain key.
-3. **QR = signed token**, not a raw record ID or card number: a JWS (HMAC-SHA256, key `QR_TOKEN_SIGNING_KEY`, separate
-   from the JWT key) holding only the card id and an expiry. **The token lasts exactly as long as the card**
-   (end of `validUntil`, Philippine time), so a printed card keeps working; revocation needs no new token because
-   every scan checks the registry. Only the card's owner receives it (`GET /me/id-cards`).
-4. **ID checks return only the minimum.** `POST /id-verifications` `{qrToken}` (scanned) or `{cardNumber}` (typed
-   fallback) → `{outcome, recordType, seniorAgeConfirmed, validUntil}` — never name, birth date, address, card number
-   or disability. A forged or altered QR code gives `NOT_GENUINE`.
+3. **QR = signed token**, not a raw record ID: `{recordId, exp, signature}` signed by the server. *(Not built yet.)*
+4. **ID checks return only the minimum.** Built as `POST /id-verifications` `{cardNumber}` →
+   `{outcome, recordType, seniorAgeConfirmed, validUntil}` — never name, birth date, address or disability.
 5. **Outbox pattern:** approval + `chain_outbox` insert happen in **one DB transaction**; a `@Scheduled`
-   job moves pending rows into the hash-chained ledger (batched), marks `CONFIRMED`, retries on failure.
+   job sends pending rows to the contract (batched), marks `CONFIRMED`, retries on failure.
    UI shows "Approved – pending on-chain" until confirmed.
-6. **Idempotent discounts tied to the scanned ID:** `POST /discounts` takes the same `{qrToken}` or `{cardNumber}` as
-   the check; the server re-checks the ID and records the discount on that person's card automatically.
-   It requires an `Idempotency-Key` header (unique column).
+6. **Idempotent discounts:** `POST /discounts` requires `Idempotency-Key` header (unique column).
    Money is `BigDecimal` inside a `Money` value object. *(Built: unique `(establishment_id, idempotency_key)`, migration 010;
    a repeat returns the first result with `Idempotent-Replayed: true`. Money is plain `BigDecimal`, no `Money` type yet.)*
 7. **Scheduled jobs:** outbox processor (10–30 s), daily expiry job, nightly chain-consistency check.
-   *(Built: outbox processor runs right after each approval/revoke/expiry plus an hourly retry sweep, so the free Neon
-   database can sleep; consistency check is on demand. Daily expiry job (`ExpiryScheduler`) at 00:05 Philippine time
-   and once at every startup, because the free instance may be asleep at midnight.)*
+   *(Built: outbox processor runs right after each approval/revoke plus an hourly retry sweep, so the free Neon
+   database can sleep; consistency check is on demand. No daily expiry job yet.)*
 8. **Cache invalidation:** evict a record's verification cache entry **immediately** on revoke/expire/amend. TTL 30–60 s.
 9. **Reports/claims:** plain SQL/JPQL projections, not entity loading.
 10. **Secrets** (JWT key, HMAC key, wallet private key, DB URL, RPC URL) only in env vars / GitHub secrets.
@@ -152,7 +148,7 @@ Conventions: domain classes override `equals/hashCode/toString`; use business me
 
 ## 6. API (v1, prefix `/api/v1`)
 
-Summary of what is built (full list with request bodies: `Extras and Planning/DEVELOPMENT.md`).
+Summary of what is built (full list with request bodies: `Extras and Planning/DEVELOPMENT.md`). Rows marked *planned* do not exist yet.
 
 | Method & path | Role | Notes |
 |---|---|---|
@@ -167,21 +163,20 @@ Summary of what is built (full list with request bodies: `Extras and Planning/DE
 | `POST /registrations/{id}/approve` | LGU | issues ID card → outbox → ledger |
 | `POST /registrations/{id}/reject` | LGU | reason required |
 | `POST /registrations/{id}/revoke` | LGU, GOV | → outbox → ledger |
-| `GET /me/id-cards` | CITIZEN | own usable ID cards, each with its signed `qrToken` |
-| `POST /id-verifications` | ESTABLISHMENT | by scanned `qrToken` or typed `cardNumber`; minimal result; rate limited (30/min) |
-| `POST /discounts`, `GET /discounts`, `GET /discounts/summary` | ESTABLISHMENT | flat 20% discount on the scanned (or typed) ID, re-checked; `Idempotency-Key` required |
+| `POST /id-verifications` | ESTABLISHMENT | by card number; minimal result; rate limited (30/min) |
+| `POST /discounts`, `GET /discounts`, `GET /discounts/summary` | ESTABLISHMENT | flat 20% discount, re-checks the ID; `Idempotency-Key` required |
 | `GET /me/discounts`, `GET /me/discounts/summary` | CITIZEN | discounts on own IDs |
 | `GET /tax-claims/unclaimed`, `POST /tax-claims`, `GET /tax-claims/mine` | ESTABLISHMENT | file unclaimed discounts as one claim |
 | `GET /tax-claims`, `POST /tax-claims/{id}/approve` / `reject` | GOV | claim review |
 | `GET /admin/overview` | GOV | registry and claim totals (no personal data) |
 | `GET /admin/access-requests`, `POST .../{id}/approve` / `reject` | GOV | account requests |
 | `GET /admin/ledger/consistency`, `GET /admin/ledger/entries` | GOV | re-checks the hash chain |
+| `GET /me/id-card` | CITIZEN | *planned:* ID data + signed QR token |
+| `POST /verify` (QR token) | ESTABLISHMENT | *planned:* verify by scanning the QR instead of typing the card number |
 
 ---
 
-## 7. Smart contract (`SeniorRegistry.sol`): future idea only
-
-Not built and not planned (D9: Option A is final). Kept here as the design to start from if it is ever taken up.
+## 7. Smart contract (`SeniorRegistry.sol`)
 
 ```
 struct Record { uint8 status; uint8 recordType; uint64 validUntil; uint64 updatedAt; }
@@ -200,28 +195,25 @@ Only the backend wallet holds `ISSUER_ROLE`. Discounts/claims stay off-chain (op
 
 | Env | Stack |
 |---|---|
-| Local | `docker compose up` → Postgres; Spring profile `dev` |
-| CI | Testcontainers Postgres; synthetic data only |
-| Staging | Render (follows `develop`, deployed by CI) + Neon; profile `staging` |
+| Local | `docker compose up` → Postgres + Hardhat node; Spring profile `dev` |
+| CI | Testcontainers Postgres + Hardhat node; synthetic data only |
+| Staging | Render + Neon + Sepolia; profile `staging` |
 
 Branching: simplified GitFlow (`main`, `develop`, `feature/<id>-<name>`, `hotfix/<name>`); PR + 1 approval + green CI to merge.
 
-> **Status (2026-12-05):** v0.1.0 (the MVP) is tagged on `main`; `develop` exists and is the default branch.
-> The 5-phase pipeline and the QR feature arrive together on `feature/qr-verification` (one PR into `develop`, D13).
-> **Limitation:** branch protection is not enforced. GitHub only enforces it on private repositories with a paid plan,
-> so "PR + 1 approval + green CI" is a team agreement. Deployment is still gated automatically: phase 5 only runs
-> after every test passed.
+> **Status (2026-12-04):** while the MVP foundation is being finished, the team commits directly to `main`
+> (CI runs on every push: backend tests + frontend build). The GitFlow rules, branch protection and the full
+> 5-phase pipeline start after the MVP, with the QR feature branch as the first one to go through them.
 
 | CI phase | Tools |
 |---|---|
 | 1 Checkout & setup | setup-java (Temurin 21, Gradle cache), setup-node (npm cache) |
-| 2 Code quality | ESLint, `npm audit` (report-only for now). *Spotless/Checkstyle and OWASP Dependency-Check: later* |
-| 3 Build | frontend build + `./gradlew build -x test` → single jar kept as an artifact |
-| 4 Test | JUnit + Mockito + Testcontainers; test table and JaCoCo coverage on the run page, reports as artifacts |
-| 5 Deploy | Render deploy hook (secret) → wait until `/actuator/info` shows the new commit → smoke test (`smoke.yml`) |
+| 2 Code quality | Spotless/Checkstyle, ESLint, Slither, OWASP Dependency-Check / `npm audit` |
+| 3 Build | `./gradlew build -x test`, `npx hardhat compile`, frontend build → artifacts |
+| 4 Test | JUnit + Mockito, `npx hardhat test`, Testcontainers E2E (register→approve→verify, duplicate, expired), JaCoCo |
+| 5 Deploy | Render deploy hook (secret); deploy contract to Sepolia only when changed |
 
-Triggers: push to `feature/**`, `bugfix/**`, `hotfix/**` → 1–4 with unit tests only · PR to `develop`/`main` → 1–4 ·
-push to `develop` (after a merge) → 1–5 (staging) · push to `main` / tag `v*` → 1–4 (release build).
+Triggers: push to `feature/*` → 1–2 + unit tests · PR to `develop` → 1–4 · merge to `develop` → 1–5 (staging) · tag `v*` on `main` → release.
 
 ---
 
@@ -241,9 +233,9 @@ push to `develop` (after a merge) → 1–5 (staging) · push to `main` / tag `v
 ## 10. Build order
 
 1. Auth/roles + SC registration + LGU approval (Postgres only) — **done** (plus PWD, password reset, access requests)
-2. Signed QR token + scan-to-verify — **done on `feature/qr-verification`** (after v0.1.0, the first feature through
-   GitFlow + CI/CD, D13), together with the daily expiry job
-3. Outbox → ledger — **Option A hash-chained ledger done and final** (D9); smart contract is a future idea only
+2. Signed QR token + `/verify` — **ID check by card number done**; signed QR token + scanning moved out of the
+   MVP by team decision: built after v0.1.0 as the first feature through GitFlow + CI/CD (D13 in the development logs)
+3. Contract + Hardhat tests + outbox → chain — **Option A hash-chained ledger done**; contract not built (D9)
 4. Discounts → claims → government view — **done**
 5. Caching, rate limiting, consistency check, staging polish, load test — rate limiting + consistency check done;
    caching and load test not yet

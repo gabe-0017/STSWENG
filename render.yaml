@@ -1,10 +1,5 @@
 # Render Blueprint: ONE web service that serves the React site and the API.
 # Optional: you can instead enter the same settings by hand in the Render dashboard.
-#
-# Staging follows the develop branch, but Render does not deploy by itself: GitHub Actions calls the service's
-# Deploy Hook only after every test has passed (.github/workflows/ci.yml, phase 5), then runs the smoke test.
-# In the dashboard: Settings -> Build & Deploy -> Branch = develop, Auto-Deploy = Off, and copy the Deploy Hook URL
-# into the GitHub secret RENDER_DEPLOY_HOOK.
 services:
   - type: web
     name: civiccareid
@@ -12,8 +7,7 @@ services:
     dockerfilePath: ./Dockerfile
     dockerContext: .
     plan: free
-    branch: develop
-    autoDeployTrigger: "off"
+    branch: main
     healthCheckPath: /actuator/health/liveness
     envVars:
       - key: SPRING_PROFILES_ACTIVE
@@ -30,10 +24,6 @@ services:
       - key: JWT_SIGNING_KEY
         generateValue: true
       - key: ID_HMAC_SECRET
-        generateValue: true
-      # Signs the QR code on each ID card. Required: the app does not start without it (at least 32 characters).
-      # Changing it later makes every QR code issued so far stop working.
-      - key: QR_TOKEN_SIGNING_KEY
         generateValue: true
       # The site's public address, used in password reset links, e.g. https://civiccareid.onrender.com
       - key: PUBLIC_BASE_URL
