@@ -4,6 +4,7 @@ name: CI/CD
 # everything after it: nothing is deployed unless the build and every test passed.
 #
 #   1 Setup ......... checkout, Java 21 (Temurin) and Node 24, Gradle and npm caches (first steps of every job)
+#                     Gradle runs through .github/scripts/gradle-with-retry.sh, which retries download rate limits (429)
 #   2 Code quality .. ESLint and npm audit. Report-only for now: findings show as warnings, they do not fail the run
 #   3 Build ......... frontend bundle + backend jar (the same single jar the Dockerfile builds), kept as artifacts
 #   4 Test .......... JUnit + Mockito + Testcontainers (real Postgres); test table and JaCoCo coverage on the run page
@@ -80,7 +81,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: gradle
+      # Caches Gradle's downloads between runs, so most builds barely touch Maven Central (which rate-limits runners)
+      - name: 1 · Setup - Gradle and its cache
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
       - name: 1 · Setup - Node 24
         uses: actions/setup-node@v4
         with:
@@ -98,7 +103,7 @@ jobs:
           cp -r frontend/dist/. backend/src/main/resources/static/
           cd backend
           chmod +x gradlew
-          ./gradlew build -x test --no-daemon
+          bash ../.github/scripts/gradle-with-retry.sh build -x test --no-daemon
       - name: Keep the jar as an artifact
         uses: actions/upload-artifact@v4
         with:
@@ -120,7 +125,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: gradle
+      # Caches Gradle's downloads between runs, so most builds barely touch Maven Central (which rate-limits runners)
+      - name: 1 · Setup - Gradle and its cache
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
       # Integration tests start Postgres with Testcontainers (Docker is preinstalled on the runner)
       - name: Backend tests and coverage
         working-directory: backend
@@ -128,10 +137,10 @@ jobs:
           chmod +x gradlew
           if [ "$FULL_SUITE" = "true" ]; then
             echo "Running the full suite (unit + integration tests)"
-            ./gradlew test jacocoTestReport --no-daemon
+            bash ../.github/scripts/gradle-with-retry.sh test jacocoTestReport --no-daemon
           else
             echo "Work-branch push: unit tests only (the pull request runs the full suite)"
-            ./gradlew test --tests 'ph.civiccare.domain.*' --tests 'ph.civiccare.application.*' \
+            bash ../.github/scripts/gradle-with-retry.sh test --tests 'ph.civiccare.domain.*' --tests 'ph.civiccare.application.*' \
               --tests 'ph.civiccare.config.*' jacocoTestReport --no-daemon
           fi
       - name: Test table and coverage on the run page
