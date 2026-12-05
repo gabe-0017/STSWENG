@@ -1908,10 +1908,12 @@ function LguContent({ tab, setTab }) {
         <Metric label="Not approved" value={show(counts?.notApproved)} note="Rejected or revoked" icon={ShieldCheck} />
       </div>
 
+      {/* Different keys: React must build a fresh list (and fetch 10 rows, not 5) when the tab changes */}
       {tab === "Applications" ? (
-        <ApplicationsPanel refreshKey={refreshKey} onChanged={changed} />
+        <ApplicationsPanel key="all" refreshKey={refreshKey} onChanged={changed} />
       ) : (
         <ApplicationsPanel
+          key="overview"
           compact
           refreshKey={refreshKey}
           onChanged={changed}

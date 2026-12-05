@@ -100,6 +100,15 @@ public class Registration {
         markReviewed(RegistrationStatus.REVOKED, actorId, requireReason(reason), now);
     }
 
+    /** The card's validity date has passed. Done by the daily expiry job, so there is no reviewer to record. */
+    public void expire(Instant now) {
+        Require.notNull(now, "now");
+        if (!status.isActive()) {
+            throw new IllegalStatusTransitionException(status, RegistrationStatus.EXPIRED);
+        }
+        this.status = RegistrationStatus.EXPIRED;
+    }
+
     public boolean isActive() {
         return status.isActive();
     }

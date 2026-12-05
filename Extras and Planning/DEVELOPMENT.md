@@ -78,7 +78,7 @@ TOKEN=$(curl -s -X POST $B/auth/login -H 'Content-Type: application/json' \
 curl -s "$B/registrations?status=SUBMITTED" -H "Authorization: Bearer $TOKEN"
 ```
 
-## Endpoints available now (Sprint 1 slice)
+## Endpoints
 
 | Method & path | Role | Notes |
 |---|---|---|
@@ -95,14 +95,15 @@ curl -s "$B/registrations?status=SUBMITTED" -H "Authorization: Bearer $TOKEN"
 | `GET /api/v1/me` | any | Own account |
 | `GET /api/v1/me/registration` | CITIZEN | Latest own registration, ID card and ledger status (404 if none) |
 | `GET /api/v1/me/registrations` | CITIZEN | All own registrations (SC and/or PWD), newest first |
+| `GET /api/v1/me/id-cards` | CITIZEN | Own usable ID cards (approved, not revoked or expired): `[{registrationId, recordType, cardNumber, issuedAt, validUntil, qrToken}]`. `qrToken` is what the card's QR code contains: a signed code naming only the card, valid until the card's `validUntil` (end of that day, Philippine time). Only the owner gets it |
 | `POST /api/v1/registrations` | CITIZEN | `{recordType: "SC"\|"PWD", disabilityClassification (PWD only), fullName, birthDate, address, contactNumber?, govIdNumber, lguCode}` |
 | `GET /api/v1/registrations?status=&page=&size=` | LGU, GOV | Paginated queue, oldest first |
 | `GET /api/v1/registrations/{id}` | LGU, GOV | Details (disability classification hidden from GOV) |
 | `POST /api/v1/registrations/{id}/approve` | LGU | Issues ID card, queues chain write (`ledgerStatus: PENDING`) |
 | `POST /api/v1/registrations/{id}/reject` | LGU | `{reason}` |
 | `POST /api/v1/registrations/{id}/revoke` | LGU, GOV | `{reason}`, queues chain write |
-| `POST /api/v1/id-verifications` | ESTABLISHMENT | `{cardNumber}` -> `{outcome: VALID\|EXPIRED\|NOT_ACTIVE\|NOT_FOUND, recordType, seniorAgeConfirmed, validUntil}`; never returns name, birth date, address or disability |
-| `POST /api/v1/discounts` | ESTABLISHMENT | `{cardNumber, category, purchaseAmount}` plus a required `Idempotency-Key` header (a new UUID per discount, reused when retrying). Re-checks the ID on the server and stores a flat 20% discount. Repeating a key returns the first result (201 with `Idempotent-Replayed: true`) without logging it again; the same key with a different discount is 409 |
+| `POST /api/v1/id-verifications` | ESTABLISHMENT | `{qrToken}` (scanned QR code) **or** `{cardNumber}` (typed fallback), not both -> `{outcome: VALID\|EXPIRED\|NOT_ACTIVE\|NOT_FOUND\|NOT_GENUINE, recordType, seniorAgeConfirmed, validUntil}`; never returns name, birth date, address, card number or disability. `NOT_GENUINE` = a QR code this system did not issue, or one that was altered |
+| `POST /api/v1/discounts` | ESTABLISHMENT | `{qrToken or cardNumber, category, purchaseAmount}` plus a required `Idempotency-Key` header. The ID is given the same way as for the check, and the discount is recorded on that person's card automatically (a new UUID per discount, reused when retrying). Re-checks the ID on the server and stores a flat 20% discount. Repeating a key returns the first result (201 with `Idempotent-Replayed: true`) without logging it again; the same key with a different discount is 409 |
 | `GET /api/v1/discounts?page=&size=` | ESTABLISHMENT | Own discount history, newest first |
 | `GET /api/v1/discounts/summary` | ESTABLISHMENT | `{totalTransactions, transactionsToday, totalDiscountGiven}` |
 | `GET /api/v1/me/discounts?page=&size=` | CITIZEN | Discounts recorded on the citizen's own IDs, newest first, with the establishment name |
@@ -123,7 +124,8 @@ Errors use RFC 7807 (`{title, status, detail}`; validation errors add `errors: {
    Dockerfile Path `./Dockerfile`. (Or use `render.yaml` as a Blueprint.)
 2. Health Check Path: `/actuator/health`.
 3. Environment variables: `SPRING_PROFILES_ACTIVE=staging`, `SPRING_DATASOURCE_URL`,
-   `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `JWT_SIGNING_KEY`, `ID_HMAC_SECRET`.
+   `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `JWT_SIGNING_KEY`, `ID_HMAC_SECRET`,
+   `QR_TOKEN_SIGNING_KEY` (signs ID-card QR codes; changing it later invalidates every QR code issued so far).
    For Neon, use the direct connection (host without `-pooler`) in JDBC form:
    `jdbc:postgresql://HOST/neondb?sslmode=require`, with the role (usually `neondb_owner`) as the username.
    Leave out `channel_binding=require`.
@@ -137,7 +139,7 @@ after a quiet period can be slow, and an always-on uptime ping may use up its mo
 ## Environment variables
 
 See `.env.example`. In `dev` nothing is required. In `staging` the app refuses to start without
-`SPRING_DATASOURCE_*`, `JWT_SIGNING_KEY` and `ID_HMAC_SECRET` (each secret at least 32 characters).
+`SPRING_DATASOURCE_*`, `JWT_SIGNING_KEY`, `ID_HMAC_SECRET` and `QR_TOKEN_SIGNING_KEY` (each secret at least 32 characters).
 
 
 ## Ledger (Option A: hash-chained table)
@@ -149,6 +151,43 @@ entry before it (`HashChain`). Editing or deleting any row breaks every later ha
 Failed writes are retried with a growing delay and marked `FAILED` after 8 attempts.
 Set `LEDGER_PROCESSOR_ENABLED=false` to pause the job. To move to a public chain later, replace the body of
 `OutboxProcessor.append` with a call to the contract; the rest of the app does not change.
+
+## QR codes on ID cards
+
+Each usable ID card gets a QR code on the citizen's **My Digital ID** page (`GET /me/id-cards`). The code is a signed
+token (JWS, HMAC-SHA256 with `QR_TOKEN_SIGNING_KEY`) that holds only the card's id and its expiry: no name, birth date,
+card number or disability. It lasts exactly as long as the card, so a printed card keeps working until its own expiry
+date. Revoking or expiring an ID needs no new code: every scan is checked against the registry.
+
+On the establishment's **Verify ID** screen, **Scan QR code** opens the camera (the page must be on https or
+localhost); **Upload a photo** reads a picture of the code instead; **Type ID number** is the fallback. After a valid
+scan, the discount is recorded on that card: the scanned code is sent again with the discount and checked again by
+the server. The scanner library is only downloaded the first time the camera or a photo is used.
+
+## Daily expiry job
+
+`ExpiryScheduler` marks IDs whose `valid_until` date has passed as `EXPIRED` (an ID is valid through that day,
+Philippine time), writes each one to the ledger (`EXPIRE`) and to the audit log. It runs at 00:05 Philippine time and
+once at every startup, because the free Render instance may be asleep at midnight. ID checks already refuse expired
+cards by date, so a late run never lets one through. An expired ID is no longer an open registration, so the citizen
+can apply again to renew. `EXPIRY_JOB_ENABLED=false` turns it off (tests do).
+
+## CI/CD: how staging is deployed
+
+`.github/workflows/ci.yml` runs the five phases on every push and pull request (details at the top of the file).
+Staging follows the `develop` branch but Render does not deploy by itself: after a merge into `develop`, once the
+build and every test passed, phase 5 calls the Render **Deploy Hook**, waits until `/actuator/info` reports the new
+commit, then runs the full smoke test.
+
+One-time setup (repo owner):
+1. Render → the service → Settings → Build & Deploy: **Branch** `develop`, **Auto-Deploy** Off; copy the **Deploy Hook**.
+2. GitHub → Settings → Secrets and variables → Actions: secret `RENDER_DEPLOY_HOOK` (the hook URL) and the six
+   `SMOKE_*` secrets. Optional repository variable `STAGING_URL` if the site moves.
+3. Render → Environment: add `QR_TOKEN_SIGNING_KEY` (at least 32 random characters) **before** the first deploy of
+   this version, or the app will not start.
+
+Branch protection is not enforced (it needs a paid plan for private repositories), so the PR and review rules are a
+team agreement; the deploy itself is still gated by the tests.
 
 ## First Government admin and staff accounts
 

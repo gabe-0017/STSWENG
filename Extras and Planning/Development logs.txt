@@ -1,7 +1,7 @@
 CivicCareID PH - Development Logs
 =================================
 Team: Group 19
-Last updated: 2026-12-04 (evening)
+Last updated: 2026-12-05
 
 Contents
   1. Decisions and questions for the team
@@ -60,6 +60,11 @@ D5. Branching and pull request rules                                       [DECI
     - Web uploads still work then: on GitHub's upload page pick "Create a new branch for this commit
       and start a pull request" instead of committing to main.
     - Still to decide before the switch: who approves PRs.
+    - LIMITATION (2026-12-05): branch protection is not enforced. GitHub only enforces protection rules on
+      private repositories with a paid plan (GitHub Pro for a personal account, Team/Enterprise for an
+      organization), so "PR + 1 approval + green CI, no direct pushes" is a team agreement. What stays
+      automatic: CI runs on every push and PR, and the deploy job only runs after every test passed.
+      (Option if it changes later: GitHub Pro is free with the GitHub Student Developer Pack.)
     - frontend/src/App.jsx is now one 3,250+ line file: agree who edits which screens.
     - Retire the old Backend branch (SeniorChain-named code, superseded by main).
 
@@ -81,13 +86,13 @@ D8. Registration form fields and supporting documents                    [PARTLY
     - Open c) Which government ID does govIdNumber mean (PhilSys, other)? Only test numbers are used.
     - Open d) Uploading supporting documents (homepage mentions them): in scope for the MVP?
 
-D9. Blockchain: smart contract (Option B) or hash-chained table (Option A)?   [OPEN, Option A is built]
-    - Built 2026-12-03: Option A. Approvals/revocations go through chain_outbox into the append-only,
-      hash-chained ledger_entries table; GOV admins can re-check the whole chain (Ledger tab).
-    - The plan and the CI design still call Option B (Solidity contract on Hardhat / Sepolia) the
-      primary option. Decide: accept Option A as final (and update the plan's wording), or still
-      build the contract on top (only OutboxProcessor.append changes)? If the course requires a real
-      blockchain, Option B is needed.
+D9. Blockchain: smart contract (Option B) or hash-chained table (Option A)?   [DECIDED 2026-12-05]
+    - TEAM DECISION: Option A is final. Approvals, revocations and expiries go through chain_outbox into
+      the append-only, hash-chained ledger_entries table; GOV admins can re-check the whole chain (Ledger tab).
+    - Option B (Solidity contract on Hardhat / Sepolia) stays a possible future idea, not planned work.
+      If it is ever taken up, only OutboxProcessor.append changes.
+    - README updated. Still to do: the .docx plan's wording (title and sections 2.4 / 5 / 12 call Option B
+      the primary option), see D11.
 
 D10. Demo accounts on the live site                                        [OPEN]
     render.yaml sets DEMO_DATA_ENABLED=false. The first GOV admin now comes from BOOTSTRAP_ADMIN_EMAIL
@@ -111,7 +116,14 @@ D12. PWD / ID data not yet in the schema                                   [OPEN
     f) Optional extras from the national PWD form (disability cause, certifying physician, blood
        type). Left out on purpose unless the LGU needs them (data minimization).
 
-D13. MVP scope and the CI/CD showcase (QR codes)                           [DECIDED 2026-12-04]
+D13. MVP scope and the CI/CD showcase (QR codes)                [DECIDED 2026-12-04, updated 2026-12-05]
+    UPDATE 2026-12-05: one branch instead of two PRs. The pipeline and the QR feature (plus the daily
+    expiry job) are built together on feature/qr-verification and go into develop as ONE pull request.
+    The pipeline commits come first on the branch, so every later push already runs the new phases.
+    QR decisions: the QR token lasts exactly as long as the card (printed cards keep working); after a
+    scan, the discount is recorded on that card automatically (the scanned code is sent with the
+    discount and checked again). The text below is the original plan, kept for the record.
+
     TEAM DECISION: the MVP (release v0.1.0) is the system as it stands, WITHOUT QR codes. Signed QR
     codes are deliberately moved out of the MVP and will be built after the v0.1.0 release as the
     first feature to go through the full GitFlow + CI/CD workflow, to showcase it end to end.
@@ -271,22 +283,47 @@ Frontend team (main, before 2026-11-23)
     lists every variable the app reads.
 
 
+2026-12-05 - feature/qr-verification: QR codes, expiry job, five-phase pipeline (D9 and D13 updated)
+  - D9 decided: Option A (hash-chained table) is final; the smart contract is a future idea only.
+  - Signed QR codes: GET /me/id-cards gives each usable card a JWS (HMAC-SHA256, new secret
+    QR_TOKEN_SIGNING_KEY, separate from the JWT key) holding only the card id and an expiry equal to the
+    card's own validUntil. POST /id-verifications and POST /discounts take {qrToken} (scanned) or
+    {cardNumber} (typed fallback); a forged or altered code is NOT_GENUINE. No database migration.
+  - Frontend: real QR on the citizen's digital ID; the shop's Verify screen scans with the camera (or reads
+    an uploaded photo, or takes a typed number) and records the discount on the scanned card.
+    New libraries: qrcode.react (draws the code), qr-scanner (reads it, loaded only when used).
+  - Daily expiry job (ExpiryScheduler): APPROVED -> EXPIRED once valid_until has passed, written to the
+    ledger (EXPIRE) and the audit log; runs 00:05 Philippine time and at every startup. Expired IDs can be
+    renewed with a new application. LGU filter and ledger tab show the new status/operation.
+  - CI/CD: ci.yml rewritten into the five phases (quality report-only, build artifacts, tests with a
+    summary table + JaCoCo coverage, deploy via RENDER_DEPLOY_HOOK then the smoke test). render.yaml
+    follows develop with auto-deploy off. /actuator/info now shows the running commit.
+  - Smoke test now scans the QR code and logs the discount with it (still 21 checks).
+  - Tests: 11 new unit tests (QrTokenServiceTest 8, expiry 3) and 11 new integration tests
+    (QrCodeFlowIntegrationTest 8, ExpiryIntegrationTest 3).
+  - Correction to an earlier review note: the rate limiter only counts POST requests, so viewing discount
+    history never used up the discount limit.
+
+
 ======================================================================
 3. OPEN ISSUES FOUND
 ======================================================================
-  - Digital ID shows a QR icon placeholder, not a real QR code -> D13, step 5.
-  - No daily expiry job: expired cards are already rejected by date at the counter, but their status
-    never changes to EXPIRED (dashboards count them as approved) -> step 3.
+  - (Resolved on feature/qr-verification) Real QR code on the digital ID; daily expiry job built.
   - Ledger: two approvals at nearly the same moment can both try to write the same sequence number.
     The database blocks the duplicate, so the chain stays correct, but the loser is logged as a
     failure and retried, and recordFailure does not check whether the row was already confirmed
     (a confirmed row can get a stray error message). Low priority.
   - Rate limits are kept in memory: they reset when the app restarts. Fine for one free instance.
-  - Card numbers can be guessed; the 30 checks/min limit and the audit log are the only protection
-    until QR tokens exist.
-  - Render deploys every push to main even when CI is red -> D13 (deploy hook after CI passes).
+  - Card numbers can still be typed (the fallback when a QR code cannot be scanned), so they can still be
+    guessed; the 30 checks/min limit and the audit log remain the protection for that path. Scanning the
+    signed QR code is the normal path and cannot be guessed or forged.
+  - Render deploys every push to main even when CI is red -> fixed once Render follows develop with
+    auto-deploy off and RENDER_DEPLOY_HOOK is set (see DEVELOPMENT.md, "CI/CD").
+  - Branch protection is not enforced (paid feature for private repos): see the limitation under D5.
+  - Changing QR_TOKEN_SIGNING_KEY invalidates every QR code already shown or printed. Treat it as
+    permanent once set, like ID_HMAC_SECRET.
   - /swagger-ui.html and /v3/api-docs are public on staging. Fine for the demo; a conscious choice.
-  - README still describes the smart contract (Option B) as primary -> D9.
+  - The .docx plan still describes the smart contract (Option B) as primary (README is updated) -> D9/D11.
   - frontend/.gitignore has leading spaces (harmless: the root .gitignore covers node_modules/ and dist/).
   - Old branches: deleted on GitHub; delete the local copies too (git fetch --prune, git branch -D).
 
@@ -294,30 +331,28 @@ Frontend team (main, before 2026-11-23)
 ======================================================================
 4. WHAT'S LEFT (next steps in order)
 ======================================================================
-  Step 1  Repo housekeeping
-          Delete repo-cleanup (local + origin); retire Backend (D5).
+  Done    Repo housekeeping (old branches deleted); develop created and made the default branch;
+          D9 decided (Option A final); Idempotency-Key; expiry job, QR codes and the five-phase
+          pipeline built on feature/qr-verification.
 
-  Step 2  Smoke-test the live Render site
-          The link opens. Check, with synthetic data only: each role can log in; register SC and
-          PWD; LGU approves; ID check at the shop; log a discount; file and approve a tax claim;
-          ledger consistency shows intact; forgot password (link in the Render log if no Resend key).
-          Confirm PUBLIC_BASE_URL and BOOTSTRAP_ADMIN_* are set; decide on demo accounts (D10).
+  Step 1  Finish feature/qr-verification (D13, one PR)
+          - Run the full test suite locally with Docker running (cd backend && ./gradlew test).
+          - Push the branch, open a draft PR into develop, check the new pipeline on the PR.
+          - Teammate review and approval (team agreement: branch protection is not enforced, see D5).
 
-  Step 3  Finish the MVP (still committing to main, D5)
-          - Idempotency-Key on POST /discounts ......................... DONE (2026-12-04)
-          - Daily expiry job (APPROVED -> EXPIRED after valid_until, queued to the ledger).
-          - Decide D9 (Option A final, or add the contract) and D8 b-d.
-          - Fix whichever open issues the team considers MVP.
+  Step 2  Before merging (repo owner)
+          - Smoke accounts on the live site + the six SMOKE_* GitHub secrets.
+          - Render: add QR_TOKEN_SIGNING_KEY to the environment; Branch = develop; Auto-Deploy = Off;
+            copy the Deploy Hook into the GitHub secret RENDER_DEPLOY_HOOK.
 
-  Step 4  Start the CI/CD phase (D13)
-          Step 0 by the repo owner (develop, branch protection, RENDER_DEPLOY_HOOK), then PR 1
-          (ci/five-phase-pipeline -> develop).
+  Step 3  Merge into develop
+          Phase 5 deploys to staging and runs the full smoke test. Then check on a phone: the citizen's
+          QR code shows, the shop scans it, logs a discount, the citizen sees it.
 
-  Step 5  QR codes - the CI/CD showcase branch (D13)
-          feature/<id>-qr-codes -> PR into develop: signed QR token, GET /me/id-card, real QR on the
-          digital ID, scan-to-verify on the Verify screen, tests. Merge deploys automatically.
-          End of sprint: develop -> main, tag v0.2.0 (v0.1.0 = the MVP).
+  Step 4  Release v0.2.0
+          PR develop -> main, tag v0.2.0, GitHub Release with notes (QR codes, expiry job, pipeline,
+          branch-protection limitation). Update the .docx plan's wording for D9 (D11).
 
-  Later   Smart contract if D9 = Option B (Hardhat tests, Slither, Sepolia, Etherscan link, contract
-          jobs in CI); Caffeine cache + eviction on revoke; amend; k6 load test; optional column
-          encryption; D12 schema extras if wanted.
+  Later   D8 b-d, D10, D11, D12; Caffeine cache + eviction on revoke; amend; k6 load test; Spotless /
+          Checkstyle and OWASP dependency check (and make phase 2 blocking); frontend tests; optional
+          column encryption. Smart contract only if Option B is ever taken up (future idea, D9).

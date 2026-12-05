@@ -16,6 +16,9 @@ public interface LedgerService {
 
     void anchorRevocation(Registration registration);
 
+    /** The ID reached its validity date (daily expiry job). */
+    void anchorExpiry(Registration registration);
+
     /** Sync state of the most recent ledger write for this registration, if any. */
     Optional<LedgerSyncStatus> syncStatus(UUID registrationId);
 }

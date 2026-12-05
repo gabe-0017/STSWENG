@@ -1,6 +1,6 @@
 CivicCareID PH - Implementation Checklist (Group 19)
 Based on CivicCareID_Development-Plan.docx and the MVP order of work
-Last updated: 2026-12-04 (evening)
+Last updated: 2026-12-05
 
 [x] = done   [~] = partly done   [ ] = not started
 
@@ -65,7 +65,7 @@ Last updated: 2026-12-04 (evening)
 [x] ID card issued on approval (card number, 5-year validity)
 [x] GET /me/registration and /me/registrations (citizen sees own status)
 [x] Audit log of submit / approve / reject / revoke / ID checks / claims / access requests
-[ ] Daily expiry job (APPROVED -> EXPIRED)
+[x] Daily expiry job (APPROVED -> EXPIRED, ledger + audit; 00:05 PH time and at startup) - feature/qr-verification
 [ ] Amend
 
 
@@ -78,7 +78,7 @@ Last updated: 2026-12-04 (evening)
 [x] Establishment: Verify ID (by card number, no personal details), log discounts, history, claims
 [x] Government dashboard: overview, claim review, access requests, ledger tab
 [x] Phone / responsive layout, confirm dialogs
-[ ] Real QR code on the digital ID (placeholder icon today) -> section 5
+[x] Real QR code on the digital ID - feature/qr-verification
 
 
 5. ID CARD AND VERIFICATION (MVP step 4)
@@ -87,12 +87,13 @@ Last updated: 2026-12-04 (evening)
 [x] ID checks written to the audit log
 [x] Rate limiting on ID checks (30 per minute per shop account)
 QR codes - moved out of the MVP by team decision (Development logs D13): built after v0.1.0 as the
-CI/CD showcase branch (see 7b)
-[ ] Built on feature/<id>-qr-codes and merged into develop through a reviewed PR
-[ ] GET /me/id-card with signed QR token
-[ ] Real QR code on the digital ID
-[ ] Verify screen scans the QR (camera) or accepts the pasted token
-[ ] Tests: valid, expired, revoked and tampered tokens
+CI/CD showcase branch (see 7b), on feature/qr-verification
+[ ] Merged into develop through a reviewed PR
+[x] GET /me/id-cards with a signed QR token per usable card (valid as long as the card)
+[x] Real QR code on the digital ID
+[x] Verify screen scans the QR (camera), reads an uploaded photo, or takes a typed card number
+[x] Discount after a scan is recorded on the scanned card automatically
+[x] Tests: valid, expired, revoked, tampered and foreign tokens (unit + integration)
 [ ] Caffeine cache + eviction on revoke (optional)
 
 
@@ -104,8 +105,8 @@ CI/CD showcase branch (see 7b)
 [x] OutboxProcessor + OutboxScheduler (right after each approval, hourly retry sweep, FAILED after 8 tries)
 [x] Option A: append-only hash-chained ledger_entries table
 [x] Integrity check (GET /admin/ledger/consistency) + latest entries + Ledger tab for GOV admins
-[ ] Team decision: Option A final, or also build the smart contract (D9)
-Only if Option B is chosen:
+[x] Team decision (D9, 2026-12-05): Option A is final; the smart contract is a future idea only
+Future idea only (not planned):
 [ ] SeniorRegistry.sol smart contract + Hardhat tests
 [ ] Slither static analysis
 [ ] web3j wrapper replacing OutboxProcessor.append
@@ -120,10 +121,14 @@ Only if Option B is chosen:
 [x] Testcontainers integration tests: registration, discounts (incl. idempotency), tax claims,
     password reset, access requests, ledger, API polish
 [x] Tests that the frontend files load without login (GET and HEAD)
+[x] QR and expiry tests: QrTokenServiceTest, QrCodeFlowIntegrationTest, ExpiryIntegrationTest, expiry unit tests
 [x] 76 tests, all passing (run locally 2026-12-04 with the idempotency change)
+[~] 98 tests on feature/qr-verification: 44 unit tests passing locally; integration tests to be run (needs Docker)
 [x] TESTING.md: every test by level and purpose, counts, CI, gaps and plans
 [x] Smoke test script (scripts/smoke-test.mjs): read-only + --full role walkthrough, verified locally
 [x] Smoke test workflow (.github/workflows/smoke.yml): run by hand from the Actions tab
+[x] JaCoCo coverage report (in the CI run summary + artifact) - feature/qr-verification
+[x] Smoke test scans the QR code and logs the discount with it
 [ ] SMOKE_* GitHub secrets + dedicated smoke accounts (LGU, shop, admin) on staging
 [ ] k6 load test
 
@@ -133,29 +138,32 @@ Only if Option B is chosen:
 Until the MVP is done the team commits directly to main (D5). The items below start after that.
 
 Branching and rules (repo owner)
-[ ] develop branch created from main
-[ ] Branch protection on main and develop: PR required, 1 approval, CI must pass
+[x] develop branch created from main (default branch on GitHub)
+[~] Branch protection on main and develop: NOT enforceable on a private repo without a paid plan;
+    recorded as a limitation (Development logs, D5). Followed by team agreement.
 [ ] RENDER_DEPLOY_HOOK saved as a GitHub Actions secret (Render auto-deploy turned off)
 [ ] Team uses branches + PRs instead of direct uploads to main
 
 Triggers
-[~] ci.yml exists: runs on push to main and on every PR
-[ ] push to feature/* or bugfix/* -> phases 1-2 + unit tests
-[ ] PR into develop -> phases 1-4
-[ ] push to develop (after merge) -> phases 1-5, deploy to staging
-[ ] tag v* on main -> phases 1-5, release build
+Triggers (all in ci.yml on feature/qr-verification)
+[x] push to feature/**, bugfix/**, hotfix/** -> phases 1-4 with unit tests only
+[x] PR into develop or main -> phases 1-4, full suite
+[x] push to develop (after merge) -> phases 1-5, deploy to staging + smoke test
+[x] tag v* -> phases 1-4, release build (artifacts kept 90 days; staging deploys from develop only)
 
 Phases
 [x] 1 Setup: checkout, Java 21 (Temurin), Node 24, Gradle and npm caches
-[ ] 2 Code quality: Spotless / Checkstyle, ESLint, npm audit / OWASP dependency check
-[~] 3 Build: frontend build runs; ./gradlew build -x test and artifact upload not yet
-[~] 4 Test: backend tests run; JaCoCo coverage report posted on the PR not yet
-[ ] 5 Deploy: Render deploy hook on develop, then the smoke test (smoke.yml via workflow_call)
-[ ] Contract jobs (hardhat compile/test, Slither, Sepolia) only if D9 = Option B
+[~] 2 Code quality: ESLint + npm audit (report-only); Spotless / Checkstyle / OWASP dependency check later
+[x] 3 Build: frontend build + ./gradlew build -x test, jar uploaded as an artifact
+[x] 4 Test: full suite, test table + JaCoCo coverage on the run page, reports as artifacts
+[x] 5 Deploy: Render deploy hook on develop, wait for the new commit, then the smoke test (workflow_call)
+[ ] RENDER_DEPLOY_HOOK secret + Render switched to develop with auto-deploy off (repo owner)
+[ ] QR_TOKEN_SIGNING_KEY added to Render's environment before the first deploy of this version
+--  Contract jobs (hardhat, Slither, Sepolia): not planned, D9 = Option A
 
 Showcase
-[ ] PR 1: ci/five-phase-pipeline -> develop
-[ ] PR 2: feature/<id>-qr-codes -> develop, CI green, reviewed, auto-deployed, smoke-tested
+[ ] One PR (D13 update): feature/qr-verification -> develop (pipeline commits first, then QR + expiry),
+    CI green, reviewed, auto-deployed, smoke-tested
 [ ] MVP release: tag v0.1.0 on main + GitHub Release (before develop is created)
 [ ] First sprint release after the MVP: PR develop -> main, tag v0.2.0 (includes QR codes)
 

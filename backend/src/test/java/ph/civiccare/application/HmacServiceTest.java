@@ -17,7 +17,8 @@ class HmacServiceTest {
                 new CivicCareProperties.IdHmacSettings(secret),
                 new CivicCareProperties.Cors(List.of("http://localhost")),
                 new CivicCareProperties.IdCardSettings(5),
-                new CivicCareProperties.DemoData(false, null)));
+                new CivicCareProperties.DemoData(false, null),
+                new CivicCareProperties.QrSettings("q".repeat(32))));
     }
 
     private final HmacService service = withSecret("s".repeat(32));

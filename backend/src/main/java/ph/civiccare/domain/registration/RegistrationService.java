@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,7 +25,7 @@ import ph.civiccare.domain.ledger.LedgerService;
 import ph.civiccare.domain.ledger.LedgerSyncStatus;
 
 /**
- * Registration workflow: submit, approve, reject, revoke.
+ * Registration workflow: submit, approve, reject, revoke, and expiry once a card's validity date has passed.
  * Each state change, its ledger (outbox) entry and its audit entry are saved in one transaction.
  */
 @Service
@@ -36,6 +37,13 @@ public class RegistrationService {
     /** A person may hold one registration of each type in these states at a time. */
     private static final Set<RegistrationStatus> OPEN_STATUSES = EnumSet.of(
             RegistrationStatus.SUBMITTED, RegistrationStatus.APPROVED, RegistrationStatus.AMENDED);
+
+    /** Registrations whose ID card can be used. */
+    private static final Set<RegistrationStatus> ACTIVE_STATUSES = EnumSet.of(
+            RegistrationStatus.APPROVED, RegistrationStatus.AMENDED);
+
+    /** Expired IDs handled per transaction by {@link #expireDue()}. */
+    static final int EXPIRY_BATCH = 100;
 
     private final UserAccountRepository accounts;
     private final CitizenRepository citizens;
@@ -127,6 +135,32 @@ public class RegistrationService {
         ledger.anchorRevocation(registration);
         audit.record(actorId, AuditAction.REGISTRATION_REVOKED, registrationId, registration.reason());
         return registration;
+    }
+
+    /**
+     * Marks up to {@link #EXPIRY_BATCH} active IDs whose validity date has passed as EXPIRED, queues each one for the
+     * ledger and audits it. Returns how many were expired: call again until it returns 0.
+     * An ID is valid through its validUntil day (Philippine time) and expires the day after.
+     */
+    @Transactional
+    public int expireDue() {
+        Instant now = clock.instant();
+        List<IdCard> due = idCards.findActiveValidBefore(ACTIVE_STATUSES, today(), PageRequest.ofSize(EXPIRY_BATCH));
+        for (IdCard card : due) {
+            Registration registration = card.registration();
+            registration.expire(now);
+            ledger.anchorExpiry(registration);
+            audit.record(AuditTrail.SYSTEM_ACTOR, AuditAction.REGISTRATION_EXPIRED, registration.id(),
+                    "Valid until " + card.validUntil());
+        }
+        return due.size();
+    }
+
+    /** The citizen's usable ID cards (Senior Citizen and/or PWD), with their registrations loaded. */
+    @Transactional(readOnly = true)
+    public List<IdCard> activeCardsForAccount(UUID accountId) {
+        return idCards.findByRegistrationCitizenAccountIdAndRegistrationStatusInOrderByIssuedAtAsc(
+                accountId, ACTIVE_STATUSES);
     }
 
     @Transactional(readOnly = true)

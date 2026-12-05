@@ -1,7 +1,8 @@
 package ph.civiccare.application.outbox;
 
-/** Matches the contract functions: register(...) and revoke(...). */
+/** What a ledger entry records. Named after the matching smart-contract functions, should Option B be built. */
 public enum OutboxOperation {
     REGISTER,
-    REVOKE
+    REVOKE,
+    EXPIRE
 }
