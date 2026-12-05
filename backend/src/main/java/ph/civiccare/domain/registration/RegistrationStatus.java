@@ -2,7 +2,7 @@ package ph.civiccare.domain.registration;
 
 /**
  * SUBMITTED -> APPROVED -> (AMENDED) -> EXPIRED | REVOKED, or SUBMITTED -> REJECTED.
- * AMENDED and EXPIRED are reserved for later sprints.
+ * EXPIRED is set by the daily expiry job once the card's validity date has passed. AMENDED is reserved for later.
  */
 public enum RegistrationStatus {
     SUBMITTED,

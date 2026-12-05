@@ -1,20 +1,24 @@
 import React, { useEffect, useRef, useState } from "react";
+import { QRCodeSVG } from "qrcode.react";
 import {
   ArrowRight,
   BadgeCheck,
   Building2,
+  Camera,
   CheckCircle2,
   ChevronDown,
   ClipboardList,
   FileCheck2,
   HeartHandshake,
   Home,
+  Keyboard,
   LockKeyhole,
   LogIn,
   Menu,
   QrCode,
   ShieldCheck,
   Store,
+  Upload,
   Users,
   WalletCards,
   X,
@@ -1669,14 +1673,52 @@ function StatusPill({ status }) {
   );
 }
 
+/* The ID's QR code, for the establishment to scan. The code is signed by the server, names only the card,
+   and works until the card's own expiry date; a revoked ID stops working at once because every scan is
+   checked against the registry. */
+function IdQrPanel({ token, registration: r, onRetry }) {
+  if (!token) {
+    return (
+      <div className="id-qr-panel">
+        <p className="muted">The QR code for this ID could not be loaded.</p>
+        <button className="button secondary small" onClick={onRetry}>Try again</button>
+      </div>
+    );
+  }
+  return (
+    <div className="id-qr-panel">
+      <div className="id-qr" role="img" aria-label={`QR code of your ${TYPE_LABEL[r.recordType]} ID`}>
+        <QRCodeSVG value={token} size={200} level="M" marginSize={2} />
+      </div>
+      <div>
+        <b>Show this QR code at the counter</b>
+        <p className="muted">
+          The establishment scans it to check your ID. They only see that it is valid, its type
+          {r.recordType === "SC" ? ", that you are 60 or older" : ""} and its expiry date, never your name,
+          address{r.recordType === "PWD" ? " or disability" : ""}. The discount is then recorded on your ID
+          automatically and appears under My Discounts.
+        </p>
+        <p className="muted">
+          This code works until {formatDate(r.idCard.validUntil)}, the same as your card.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function CitizenContent({ tab, setTab, setPage, account }) {
   const [items, setItems] = useState(null);
+  const [qrCodes, setQrCodes] = useState({});
   const [error, setError] = useState("");
 
   function load() {
     setError("");
-    api("/me/registrations")
-      .then(setItems)
+    // The QR code of each usable card comes from /me/id-cards, keyed by registration id
+    Promise.all([api("/me/registrations"), api("/me/id-cards")])
+      .then(([registrations, cards]) => {
+        setItems(registrations);
+        setQrCodes(Object.fromEntries(cards.map((c) => [c.registrationId, c.qrToken])));
+      })
       .catch((err) => setError(err.message));
   }
   useEffect(load, []);
@@ -1769,15 +1811,14 @@ function CitizenContent({ tab, setTab, setPage, account }) {
                   <small>{r.recordType} ID NUMBER</small>
                   <b>{r.idCard.cardNumber}</b>
                 </div>
-                <div className="fake-qr">
-                  <QrCode size={57} />
-                </div>
               </div>
 
               <div className="id-warning">
                 PROTOTYPE · SYNTHETIC DATA · NOT VALID FOR IDENTIFICATION
               </div>
             </div>
+
+            <IdQrPanel token={qrCodes[r.id]} registration={r} onRetry={load} />
           </div>
         ))}
       </div>
@@ -1869,6 +1910,7 @@ const LGU_FILTERS = [
   ["APPROVED", "Approved"],
   ["REJECTED", "Not approved"],
   ["REVOKED", "Revoked"],
+  ["EXPIRED", "Expired"],
   ["ALL", "All"],
 ];
 
@@ -2558,10 +2600,120 @@ const VERIFY_MESSAGES = {
   EXPIRED: ["warn", "This ID has expired.", "Do not apply a discount. The customer can renew it with their local office."],
   NOT_ACTIVE: ["bad", "This ID is no longer active.", "It may have been revoked. Do not apply a discount."],
   NOT_FOUND: ["bad", "No ID with this number was found.", "Check the number for typing mistakes. If it is correct, the ID may be fake. Do not apply a discount."],
+  NOT_GENUINE: ["bad", "This QR code is not genuine.", "It was not issued by CivicCareID or it was changed. The ID may be fake. Do not apply a discount."],
 };
 
+/* Camera scanner for ID QR codes. The scanning library is loaded only when it is first needed, so the
+   rest of the site stays small. A photo of the QR can be uploaded instead (e.g. a laptop without a camera). */
+async function loadQrScanner() {
+  return (await import("qr-scanner")).default;
+}
+
+function QrScannerBox({ onCode, disabled }) {
+  const videoRef = useRef(null);
+  const onCodeRef = useRef(onCode);
+  const [active, setActive] = useState(false);
+  const [problem, setProblem] = useState("");
+
+  useEffect(() => {
+    onCodeRef.current = onCode;
+  });
+
+  useEffect(() => {
+    if (!active) return undefined;
+    let scanner = null;
+    let cancelled = false;
+    loadQrScanner()
+      .then((QrScanner) => {
+        if (cancelled) return;
+        scanner = new QrScanner(
+          videoRef.current,
+          (result) => {
+            setActive(false);
+            onCodeRef.current(result.data);
+          },
+          { preferredCamera: "environment", highlightScanRegion: true, highlightCodeOutline: true,
+            returnDetailedScanResult: true, maxScansPerSecond: 10 }
+        );
+        return scanner.start();
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setProblem("The camera could not be opened. Allow camera access in your browser, upload a photo of the QR code, or type the card number.");
+        setActive(false);
+      });
+    return () => {
+      cancelled = true;
+      if (scanner) {
+        scanner.stop();
+        scanner.destroy();
+      }
+    };
+  }, [active]);
+
+  async function start() {
+    setProblem("");
+    if (!window.isSecureContext) {
+      setProblem("The camera only works on a secure (https) connection. Upload a photo of the QR code or type the card number.");
+      return;
+    }
+    try {
+      const QrScanner = await loadQrScanner();
+      if (!(await QrScanner.hasCamera())) {
+        setProblem("No camera was found on this device. Upload a photo of the QR code or type the card number.");
+        return;
+      }
+      setActive(true);
+    } catch {
+      setProblem("The scanner could not start. Upload a photo of the QR code or type the card number.");
+    }
+  }
+
+  async function scanPhoto(e) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setProblem("");
+    try {
+      const QrScanner = await loadQrScanner();
+      const result = await QrScanner.scanImage(file, { returnDetailedScanResult: true });
+      onCodeRef.current(result.data);
+    } catch {
+      setProblem("No QR code was found in that photo. Try a sharper, closer photo, or type the card number.");
+    }
+  }
+
+  return (
+    <div className="scan-box">
+      {active ? (
+        <>
+          <div className="qr-video-wrap">
+            <video ref={videoRef} muted playsInline aria-label="Camera view: point it at the QR code on the ID" />
+          </div>
+          <p className="muted">Point the camera at the QR code on the customer's ID.</p>
+          <button className="button secondary" onClick={() => setActive(false)}>Stop camera</button>
+        </>
+      ) : (
+        <div className="btn-row">
+          <button className="button primary" onClick={start} disabled={disabled}>
+            <Camera size={17} /> Scan QR code
+          </button>
+          <label className={`button secondary${disabled ? " disabled" : ""}`}>
+            <Upload size={17} /> Upload a photo
+            <input type="file" accept="image/*" hidden disabled={disabled} onChange={scanPhoto} />
+          </label>
+        </div>
+      )}
+      {problem && <p className="form-error" role="alert">{problem}</p>}
+    </div>
+  );
+}
+
 function VerifyPanel({ onLogged }) {
+  const [mode, setMode] = useState("scan");
   const [cardNumber, setCardNumber] = useState("");
+  // What the current result refers to: { qrToken } after a scan, { cardNumber } when typed
+  const [idRef, setIdRef] = useState(null);
   const [result, setResult] = useState(null);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState("");
@@ -2573,19 +2725,35 @@ function VerifyPanel({ onLogged }) {
   // One Idempotency-Key per discount: a retry of the same discount reuses it, so it is never logged twice
   const pendingDiscount = useRef(null);
 
-  async function check(e) {
-    e.preventDefault();
+  function clearResult() {
+    setResult(null);
+    setIdRef(null);
+  }
+
+  async function check(ref) {
     setChecking(true);
     setError("");
     setFlash("");
-    setResult(null);
+    clearResult();
     try {
-      setResult(await api("/id-verifications", { method: "POST", body: { cardNumber: cardNumber.trim() } }));
+      setResult(await api("/id-verifications", { method: "POST", body: ref }));
+      setIdRef(ref);
     } catch (err) {
       setError(err.message);
     } finally {
       setChecking(false);
     }
+  }
+
+  function checkTyped(e) {
+    e.preventDefault();
+    check({ cardNumber: cardNumber.trim() });
+  }
+
+  function switchMode(next) {
+    setMode(next);
+    setError("");
+    clearResult();
   }
 
   const amountOk = /^\d{1,9}(\.\d{1,2})?$/.test(amount) && Number(amount) > 0;
@@ -2598,7 +2766,8 @@ function VerifyPanel({ onLogged }) {
   async function record() {
     setLogging(true);
     setError("");
-    const body = { cardNumber: cardNumber.trim(), category, purchaseAmount: Number(amount) };
+    // The server checks the same ID again (the scanned code or the typed number) and ties the discount to it
+    const body = { ...idRef, category, purchaseAmount: Number(amount) };
     const signature = JSON.stringify(body);
     if (pendingDiscount.current?.signature !== signature) {
       pendingDiscount.current = { signature, key: crypto.randomUUID() };
@@ -2611,7 +2780,7 @@ function VerifyPanel({ onLogged }) {
       });
       pendingDiscount.current = null;
       setFlash(`Recorded a ${peso(saved.discountAmount)} discount on a ${peso(saved.purchaseAmount)} purchase.`);
-      setResult(null);
+      clearResult();
       setCardNumber("");
       setAmount("");
       onLogged();
@@ -2631,8 +2800,8 @@ function VerifyPanel({ onLogged }) {
       <span className="eyebrow">ID VERIFICATION</span>
       <h2>Check an SC / PWD ID</h2>
       <p className="muted">
-        Type the ID number shown on the customer's card. You will only see whether the ID is valid,
-        its type and, for Senior Citizen IDs, whether the age requirement is met.
+        Scan the QR code on the customer's ID. If you cannot scan it, type the ID number instead. You will only see
+        whether the ID is valid, its type and, for Senior Citizen IDs, whether the age requirement is met.
       </p>
 
       {flash && (
@@ -2642,20 +2811,36 @@ function VerifyPanel({ onLogged }) {
         </div>
       )}
 
-      <form className="verify-input" onSubmit={check}>
-        <input
-          value={cardNumber}
-          onChange={(e) => { setCardNumber(e.target.value); setResult(null); }}
-          placeholder="e.g. SC-2026-12345678"
-          aria-label="ID number"
-          autoComplete="off"
-          maxLength={30}
-          required
-        />
-        <button className="button primary" disabled={checking || cardNumber.trim() === ""}>
-          <QrCode size={17} /> {checking ? "Checking..." : "Verify ID"}
+      <div className="filter-chips" role="group" aria-label="How to check the ID">
+        <button className={mode === "scan" ? "chip active" : "chip"} onClick={() => switchMode("scan")}>
+          <QrCode size={15} /> Scan QR code
         </button>
-      </form>
+        <button className={mode === "type" ? "chip active" : "chip"} onClick={() => switchMode("type")}>
+          <Keyboard size={15} /> Type ID number
+        </button>
+      </div>
+
+      {mode === "scan" ? (
+        <>
+          <QrScannerBox onCode={(qrToken) => check({ qrToken })} disabled={checking || logging} />
+          {checking && <p className="muted" role="status">Checking the ID…</p>}
+        </>
+      ) : (
+        <form className="verify-input" onSubmit={checkTyped}>
+          <input
+            value={cardNumber}
+            onChange={(e) => { setCardNumber(e.target.value); clearResult(); }}
+            placeholder="e.g. SC-2026-12345678"
+            aria-label="ID number"
+            autoComplete="off"
+            maxLength={30}
+            required
+          />
+          <button className="button primary" disabled={checking || cardNumber.trim() === ""}>
+            <BadgeCheck size={17} /> {checking ? "Checking..." : "Verify ID"}
+          </button>
+        </form>
+      )}
 
       {error && <p className="form-error" role="alert">{error}</p>}
 
@@ -2669,7 +2854,10 @@ function VerifyPanel({ onLogged }) {
             )}
             {result.recordType === "PWD" && <p>Registered PWD ID in good standing.</p>}
             <p>Valid until {formatDate(result.validUntil)}.</p>
-            <small>Names, birth dates, addresses and disability details are never shown to establishments.</small>
+            <small>
+              {idRef?.qrToken ? "Checked by QR code. " : ""}
+              Names, birth dates, addresses and disability details are never shown to establishments.
+            </small>
           </div>
         </div>
       )}
@@ -2762,7 +2950,7 @@ const LEDGER_STATUS = {
   FAILED: "Recording failed (will be checked)",
 };
 
-const LEDGER_OPS = { REGISTER: "ID approved", REVOKE: "ID revoked" };
+const LEDGER_OPS = { REGISTER: "ID approved", REVOKE: "ID revoked", EXPIRE: "ID expired" };
 
 function shortHash(hash) {
   return hash ? `${hash.slice(0, 10)}…${hash.slice(-6)}` : "—";

@@ -1,32 +1,93 @@
-name: CI
+name: CI/CD
+
+# The five phases of the plan (section 12). Each phase is a job that needs the one before it, so a failure stops
+# everything after it: nothing is deployed unless the build and every test passed.
+#
+#   1 Setup ......... checkout, Java 21 (Temurin) and Node 24, Gradle and npm caches (first steps of every job)
+#                     Gradle runs through .github/scripts/gradle-with-retry.sh, which retries download rate limits (429)
+#   2 Code quality .. ESLint and npm audit. Report-only for now: findings show as warnings, they do not fail the run
+#   3 Build ......... frontend bundle + backend jar (the same single jar the Dockerfile builds), kept as artifacts
+#   4 Test .......... JUnit + Mockito + Testcontainers (real Postgres); test table and JaCoCo coverage on the run page
+#   5 Deploy ........ develop only: call the Render deploy hook, wait until the new commit is live, run the smoke test
+#
+# Which phases run when:
+#   push to feature/**, bugfix/**, hotfix/** ... 1-4, unit tests only (fast feedback while working)
+#   pull request into develop or main .......... 1-4, full test suite (the check a reviewer looks at)
+#   push to develop (that is, after a merge) ... 1-5, full test suite, then deploy to staging + smoke test
+#   push to main, tag v* ....................... 1-4, full test suite; artifacts kept 90 days for tags (release build)
+#
+# Needs two GitHub settings for phase 5 (Settings -> Secrets and variables -> Actions):
+#   secret RENDER_DEPLOY_HOOK   the service's Deploy Hook URL from Render (with Render's auto-deploy turned off)
+#   secrets SMOKE_*             the staff accounts the smoke test logs in with (see .github/workflows/smoke.yml)
+# Optional repository variable STAGING_URL (defaults to https://civiccareid-ph.onrender.com).
 
 on:
   push:
-    branches: [main]
+    branches: [develop, main, 'feature/**', 'bugfix/**', 'hotfix/**']
+    tags: ['v*']
   pull_request:
+    branches: [develop, main]
+  workflow_dispatch:
+
+# A newer push to the same branch or PR cancels the older run, except on develop: a deploy is never cut off halfway
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' }}
+
+permissions:
+  contents: read
+
+env:
+  # Pushes to work branches run unit tests only; pull requests, develop, main and tags run the whole suite
+  FULL_SUITE: ${{ github.event_name != 'push' || github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') }}
+  STAGING_URL: ${{ vars.STAGING_URL || 'https://civiccareid-ph.onrender.com' }}
 
 jobs:
-  backend:
+  quality:
+    name: 2 · Code quality
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v5
+      - name: 1 · Setup - checkout
+        uses: actions/checkout@v4
+      - name: 1 · Setup - Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: ESLint (report-only)
+        working-directory: frontend
+        continue-on-error: true
+        run: npm run lint -- --max-warnings=0
+      - name: npm audit, high and critical (report-only)
+        working-directory: frontend
+        continue-on-error: true
+        run: npm audit --audit-level=high
+
+  build:
+    name: 3 · Build
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 1 · Setup - checkout
+        uses: actions/checkout@v4
+      - name: 1 · Setup - Java 21
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
-          cache: gradle
-      # Integration tests start Postgres with Testcontainers (Docker is preinstalled on the runner)
-      - name: Backend tests
-        working-directory: backend
-        run: |
-          chmod +x gradlew
-          ./gradlew test --no-daemon
-
-  frontend:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      # Caches Gradle's downloads between runs, so most builds barely touch Maven Central (which rate-limits runners)
+      - name: 1 · Setup - Gradle and its cache
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+      - name: 1 · Setup - Node 24
+        uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
@@ -36,3 +97,106 @@ jobs:
         run: |
           npm ci
           npm run build
+      - name: Build backend jar with the frontend inside (tests run in phase 4)
+        run: |
+          mkdir -p backend/src/main/resources/static
+          cp -r frontend/dist/. backend/src/main/resources/static/
+          cd backend
+          chmod +x gradlew
+          bash ../.github/scripts/gradle-with-retry.sh build -x test --no-daemon
+      - name: Keep the jar as an artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: civiccareid-jar
+          path: backend/build/libs/*-SNAPSHOT.jar
+          if-no-files-found: error
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/') && 90 || 7 }}
+
+  test:
+    name: 4 · Test
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: 1 · Setup - checkout
+        uses: actions/checkout@v4
+      - name: 1 · Setup - Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      # Caches Gradle's downloads between runs, so most builds barely touch Maven Central (which rate-limits runners)
+      - name: 1 · Setup - Gradle and its cache
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+      # Integration tests start Postgres with Testcontainers (Docker is preinstalled on the runner)
+      - name: Backend tests and coverage
+        working-directory: backend
+        run: |
+          chmod +x gradlew
+          if [ "$FULL_SUITE" = "true" ]; then
+            echo "Running the full suite (unit + integration tests)"
+            bash ../.github/scripts/gradle-with-retry.sh test jacocoTestReport --no-daemon
+          else
+            echo "Work-branch push: unit tests only (the pull request runs the full suite)"
+            bash ../.github/scripts/gradle-with-retry.sh test --tests 'ph.civiccare.domain.*' --tests 'ph.civiccare.application.*' \
+              --tests 'ph.civiccare.config.*' jacocoTestReport --no-daemon
+          fi
+      - name: Test table and coverage on the run page
+        if: ${{ !cancelled() }}
+        run: python3 .github/scripts/test-summary.py backend/build >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the test and coverage reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: |
+            backend/build/reports/tests/test
+            backend/build/reports/jacoco/test
+          retention-days: 14
+
+  deploy:
+    name: 5 · Deploy to staging
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Trigger the Render deploy
+        env:
+          DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$DEPLOY_HOOK" ]; then
+            echo "::error::The RENDER_DEPLOY_HOOK secret is not set (Settings -> Secrets and variables -> Actions)."
+            exit 1
+          fi
+          curl -fsS -X POST "$DEPLOY_HOOK" > /dev/null
+          echo "Deploy of ${GITHUB_SHA::7} requested from Render."
+      # /actuator/info reports the running commit (Render sets RENDER_GIT_COMMIT). A free instance may also need
+      # to wake up first, so allow up to 20 minutes for build + start.
+      - name: Wait until the new commit is live
+        run: |
+          deadline=$((SECONDS + 1200))
+          while [ $SECONDS -lt $deadline ]; do
+            live=$(curl -fsS --max-time 20 "$STAGING_URL/actuator/info" 2>/dev/null \
+              | python3 -c 'import json,sys; print(json.load(sys.stdin).get("app",{}).get("commit",""))' 2>/dev/null || true)
+            if [ "$live" = "$GITHUB_SHA" ]; then
+              echo "Live on $STAGING_URL: ${live::7}"
+              echo "Deployed \`${GITHUB_SHA::7}\` to $STAGING_URL" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "Live commit: ${live:-not answering yet} (waiting for ${GITHUB_SHA::7})"
+            sleep 20
+          done
+          echo "::error::The new version did not go live within 20 minutes. Check the deploy log in the Render dashboard."
+          exit 1
+
+  smoke:
+    name: 5 · Smoke test
+    needs: deploy
+    uses: ./.github/workflows/smoke.yml
+    with:
+      base_url: ${{ vars.STAGING_URL || 'https://civiccareid-ph.onrender.com' }}
+      mode: full
+    secrets: inherit

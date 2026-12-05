@@ -1,0 +1,320 @@
+CIVICCAREID PH - FINAL PITCH AND DEFENSE: TIMED SCRIPT
+Group 19 - STSWENG - goes with CivicCareID_Final-Presentation.pptx (15 slides, updated 2026-12-05)
+
+======================================================================================================
+HOW TO USE THIS SCRIPT
+======================================================================================================
+Total: 20:00, which is about 14:00 of slides, a 5:30 live demo and a 0:30 closing, with Q&A after.
+Each slide has one paragraph to say, written to be spoken at a relaxed pace of about 130 words a
+minute, and each paragraph ends by leading into the next slide so the talk never stops abruptly.
+Lines marked "Cue" are actions for the speaker and are not read out loud.
+If your slot is shorter, cut in this order: slide 10 (fold it into slide 11), slide 3 down to 30
+seconds, the GitHub tour on slide 12, and the tax claim step of the demo.
+
+Speaker roles match the team slide. Replace them with your names; one person can take several slides.
+
+  #   Slide                                   Start   End     Length  Speaker
+  1   Title                                   0:00    0:30    0:30    Product Owner
+  2   Pain points                             0:30    1:45    1:15    Product Owner
+  3   Four kinds of users                     1:45    2:45    1:00    Product Owner
+  4   Architecture                            2:45    4:00    1:15    Backend
+  5   Team roles                              4:00    5:00    1:00    Everyone (Scrum Master leads)
+  6   Retrospective                           5:00    6:00    1:00    Scrum Master
+  7   Progress in numbers                     6:00    7:00    1:00    Scrum Master
+  8   What works / what is new                7:00    8:15    1:15    Backend
+  9   Ledger: Option A final                  8:15    9:30    1:15    Backend
+  10  The DevOps plan                         9:30    10:15   0:45    DevOps/QA
+  11  What actually happened                  10:15   11:30   1:15    DevOps/QA
+  12  Commit history + GitHub tour            11:30   12:45   1:15    DevOps/QA
+  13  Limitations, gaps, what comes next      12:45   14:00   1:15    Scrum Master
+  14  Live demo                               14:00   19:30   5:30    Frontend drives, others on roles
+  15  Thank you                               19:30   20:00   0:30    Product Owner
+
+======================================================================================================
+BEFORE THE DEFENSE (do these or the slides and the demo will not match)
+======================================================================================================
+[ ] Fill the placeholders: slide 3 client name, slide 5 names, slide 6 midterm feedback row,
+    slide 11 showcase row (QR pull request number and result). Put the same details into the
+    [brackets] in this script.
+[ ] Refresh slide 11's CI numbers (31 runs, 84% green, as of Dec 4) from the Actions tab.
+[ ] Merge feature/qr-verification into develop and confirm the pipeline deployed it and the smoke test
+    passed. Render needs QR_TOKEN_SIGNING_KEY set first. If the PR's test run shows a failure, fix it,
+    or change "98 automated tests" on slide 7 and in this script to the real number.
+[ ] Open https://civiccareid-ph.onrender.com and confirm it is the live address (the QR code on
+    slide 14 points there). Scan the slide's QR code once with a phone.
+[ ] Demo devices: laptop with LGU staff, government admin and citizen logged in (separate browser
+    profiles), and a phone logged in as the establishment, for scanning.
+[ ] 2 minutes before you start: open the site so the free Render instance and Neon wake up.
+[ ] Backup: a screen recording of the full demo, in case the network or the site fails.
+[ ] GitHub tabs open for slide 12: Network graph, Actions (newest run), the QR pull request,
+    Releases (v0.1.0).
+
+======================================================================================================
+SLIDE 1 - Title                                                   0:00 - 0:30  (0:30)  Product Owner
+======================================================================================================
+Good [morning/afternoon], everyone, we're Group 19, and today we're presenting CivicCareID PH, which
+is a single national registry for Senior Citizen and PWD IDs where a citizen registers once with
+their LGU, gets one standard ID with a QR code, and can have it checked by any establishment in
+seconds without ever seeing their name, birthday or disability, so let me start with the problems
+behind it.
+
+======================================================================================================
+SLIDE 2 - Today's SC and PWD IDs are easy to fake                  0:30 - 1:45  (1:15)  Product Owner
+======================================================================================================
+Our project started from five problems with how these IDs work today, and we designed one answer for
+each of them. Some people register in more than one city, so we keep one national registry and use a
+fingerprint of the person's government ID to block duplicates without storing the ID number itself,
+and since every LGU issues its own format, we give everyone one standard digital ID with a signed QR
+code that any shop can scan with a phone. Fake IDs are also hard to spot, which is why an ID in our
+system only counts as valid if an approved record exists, and every check goes to the live registry.
+Tax relief claims are hard to verify too, so every discount is logged against a verified ID and the
+shop's claim is built from those logs, and finally, the principle our whole design is built around,
+a check only tells the shop whether the ID is valid, expired or revoked, never any personal details.
+
+======================================================================================================
+SLIDE 3 - Four kinds of users, one shared ID                       1:45 - 2:45  (1:00)  Product Owner
+======================================================================================================
+Our client is [client name / office], and the system serves the LGUs and OSCA offices that issue the
+IDs, NCSC and BIR for oversight and tax relief, the cardholders themselves, and the shops that give
+the discounts. That gives us four kinds of users: the citizen, who registers once and can hold a
+Senior Citizen ID, a PWD ID or both; the LGU staff, who review applications and approve, reject or
+revoke them; the establishment, which scans the ID's QR code, logs the discount and files tax relief
+claims; and the government admin, who reviews those claims and checks the ledger. These are exactly
+the four logins you'll see later in the demo, and now [Backend name] will show you how it's built.
+
+Cue: hand over to Backend.
+
+======================================================================================================
+SLIDE 4 - One service, one database, one ledger                    2:45 - 4:00  (1:15)  Backend
+======================================================================================================
+Thanks, [Product Owner name]. Our whole system runs as one Docker service on Render, with the React
+site and the Spring Boot API packaged in the same image and served from one address, which is what
+we call a modular monolith, and we chose it because it's one thing to build, test and deploy, which
+fits a student team and a free hosting tier. All the personal data lives in PostgreSQL on Neon, with
+row-level security on all eleven tables, and right beside it is our ledger, where every approval,
+revocation and expiry is written into a hash chain that holds only a fingerprint and a status, never
+any personal data. On top of that the API uses Java 21, role-based logins, rate limits and an audit
+log, and because the ledger sits behind its own interface, we could swap in a real blockchain later
+without touching the rest, so with that, let's meet the team that built it.
+
+Cue: hand over to the Scrum Master.
+
+======================================================================================================
+SLIDE 5 - Who's who in Group 19                                    4:00 - 5:00  (1:00)  Everyone
+======================================================================================================
+Each person says one sentence, about ten seconds each, so it sounds like one continuous introduction:
+
+Scrum Master: I'm [name], our Scrum Master, and I ran our sprints and kept the board moving, so
+I'll let everyone introduce themselves, starting with our Product Owner.
+Product Owner: I'm [name], the Product Owner, and I handled the backlog, the acceptance criteria and
+our contact with the client.
+Backend: I'm [name], and I worked on the backend, which covers the API, the database migrations, the
+ledger and the security.
+Frontend: I'm [name], and I built the frontend, meaning the screens for all four roles and the
+layout that works on phones.
+DevOps/QA: And I'm [name], in charge of DevOps and QA, which means the pipeline, Render and Neon, our
+tests and making sure today's demo works, and now back to [Scrum Master name] for what we learned
+since the midterm.
+
+======================================================================================================
+SLIDE 6 - Retrospective from the midterm                           5:00 - 6:00  (1:00)  Scrum Master
+======================================================================================================
+Since the midterm, the panel told us [midterm comment], and from that we learned [lesson], so we
+[action taken]. We also started out as a Senior Citizen-only project, which taught us to design for
+the next requirement, so we renamed to CivicCareID and one account can now hold both an SC and a PWD
+ID. Our first database kept dropping connections from Render, which taught us to test the real
+deployment early, so we moved to Neon and the site is now live, and because nobody on the team knew
+Solidity, we built the safer ledger first behind a clean interface. Lastly, we committed straight to
+main and five of our first thirty-one CI runs failed, which is why since December 5 we've been
+working on a develop branch with pull requests, and that brings us to where we are now.
+
+======================================================================================================
+SLIDE 7 - The MVP is built; QR codes are in review                 6:00 - 7:00  (1:00)  Scrum Master
+======================================================================================================
+In numbers, we now have ninety-eight automated tests, seventy-six on main and twenty-two new ones for
+the QR codes and the expiry job, along with thirty-three API endpoints, eleven database tables built
+through ten migrations, and all four user roles live on staging. If you compare that to the roadmap
+from our development plan, the foundations, the accounts, the ledger and the discounts and claims are
+all done, the last piece of Sprint 2, which is the QR code, is built and waiting in a pull request
+[or: is already merged and live], and hardening is still ongoing, so [Backend name] will walk you
+through what actually works today.
+
+Cue: hand over to Backend.
+
+======================================================================================================
+SLIDE 8 - What works today and what is new                         7:00 - 8:15  (1:15)  Backend
+======================================================================================================
+On the left is everything you can already try on our staging site, from sign-up and password reset to
+SC and PWD registration with duplicate detection, the LGU review queue, an ID check that shows no
+personal data, discounts, tax relief claims, and the ledger with its integrity check. On the right is
+what we built since our MVP release, starting with the signed QR code, which only holds a reference to
+the card and an expiry date, signed with a server key so nobody can forge or edit it, and since it
+lasts exactly as long as the card and every scan asks the live registry, a revoked ID stops working
+right away. We also made discount logging safe from double taps, added a daily job that expires old
+IDs and records them in the ledger, and set up the full five-phase pipeline, but first let me explain
+the decision we made about the ledger.
+
+======================================================================================================
+SLIDE 9 - Ledger: Option A is final, Option B a future idea        8:15 - 9:30  (1:15)  Backend
+======================================================================================================
+Our plan gave us two options for the ledger, the first being Option A, a hash chain inside PostgreSQL
+where each entry holds the hash of the one before it, so if anyone changes an old entry the chain
+breaks and our integrity check catches it, and it's free, instant and needs no wallet or keys. Option
+B is a Solidity smart contract on the Sepolia test network, which would make the records public, but
+it comes with gas fees, twelve-second blocks, a wallet key we'd have to protect and a language none of
+us knew. As of December 5 our decision is final, so Option A is the ledger for the MVP and for this
+defense, while Option B stays a future idea, and since the ledger sits behind one interface, switching
+later only means changing a single method, and I'll hand it over to [DevOps name] for our DevOps work.
+
+Cue: hand over to DevOps/QA.
+
+======================================================================================================
+SLIDE 10 - The plan: GitFlow and a five-phase pipeline             9:30 - 10:15  (0:45)  DevOps/QA
+======================================================================================================
+This is the DevOps setup from our development plan, where feature branches go into develop through a
+reviewed pull request, develop acts as our staging environment and main only gets tagged releases,
+while our GitHub Actions pipeline runs in five phases, namely setup, code quality, build, test and
+deploy, with a feature push getting quick feedback, a pull request running the full test suite and a
+merge into develop going all the way to deployment, so here's how that actually played out.
+
+======================================================================================================
+SLIDE 11 - What actually happened                                  10:15 - 11:30  (1:15)  DevOps/QA
+======================================================================================================
+To be honest about it, we agreed as a team to commit straight to main so we could reach a working MVP
+quickly, and now we've moved to a develop branch with pull requests, although branch protection needs
+a paid GitHub plan for private repositories, so not merging a failing build is a team rule for now.
+All five phases are now in our workflow, covering linting and a dependency audit, the build, the
+tests, the deployment and a smoke test, and we have ninety-eight tests, including integration tests
+that run against a real PostgreSQL database with a coverage report on every run. Render now only
+deploys after every test passes, after which the pipeline waits for the new version to go live and
+runs a smoke test against it, and our showcase for this is the QR pull request, [number and result].
+So far we've had [thirty-one] pipeline runs at [eighty-four] percent green, with every failure caught
+and fixed by the next push, and you can see that history in our commits.
+
+======================================================================================================
+SLIDE 12 - 72 commits in four weeks + GitHub tour                  11:30 - 12:45  (1:15)  DevOps/QA
+======================================================================================================
+We made seventy-two commits in four weeks, peaking at thirty-four in the week we built most of the
+backend, and the key ones include row-level security, our first CI workflow, PWD support, the ledger,
+and on December 5, the QR codes, the expiry job and the five-phase pipeline. If we switch over to
+GitHub, the network graph shows main, develop and our feature branch coming off develop, and in the
+Actions tab you can see the five phases as separate jobs, where each one waits for the one before it,
+so nothing gets deployed unless every test passes, together with the test table and coverage summary
+on the run page. Here is the QR pull request with its checks and review, and here is v0.1.0, our MVP
+release, with v0.2.0 coming once this sprint reaches main, and before the demo, [Scrum Master name]
+will go over what the system still can't do.
+
+Cue: switch to the browser after the first sentence (Network graph, Actions run, the QR pull request,
+Releases, about 10 seconds each), then back to the slides. Hand over to the Scrum Master.
+
+======================================================================================================
+SLIDE 13 - Limitations, gaps and what comes next                   12:45 - 14:00  (1:15)  Scrum Master
+======================================================================================================
+We also want to be upfront about our limitations, starting with branch protection, which we couldn't
+enforce because GitHub only offers it for private repositories on the paid Team or Enterprise plans,
+so reviews are a team rule for now, even though the pipeline still won't deploy a failing build. Our
+ledger isn't public either, since Option A means trusting our own server, the free Render tier
+sleeps after fifteen minutes so the first visit takes about a minute, and every scan needs internet,
+which is on purpose so revocations work right away. For improvements, our code-quality checks only
+warn instead of blocking, the React screens have no automated tests yet, and we haven't load-tested
+or cached the ID checks. Our main future implementation is Option B, the smart contract on Ethereum,
+which plugs in behind the same ledger interface, along with a paid GitHub plan, paid hosting tiers and
+broader testing, and with that, [Frontend name] will take you through the live demo.
+
+Cue: hand over to Frontend.
+
+======================================================================================================
+SLIDE 14 - Live demo                                               14:00 - 19:30  (5:30)  Frontend
+======================================================================================================
+If you'd like to follow along, you can scan this code to open the live site on your phone and sign up
+as a citizen, but please use made-up details and not your real information, and the free server
+might take a few seconds to wake up. I'll start as a citizen who signs up and applies for a Senior
+Citizen ID by entering a name, birth date, address and government ID number, and as I submit it, the
+system turns that ID number into a fingerprint, so the same person can't register again in another
+city, which is why the application now shows as pending. Switching over to the LGU staff account, the
+application is waiting in the queue, so I'll open it and approve it, and that approval issues the ID
+card with a card number and a validity date while also recording the approval in the ledger. Back on
+the citizen's side, the digital ID now shows a QR code, which holds no name or birth date, only a
+signed reference to this card. Now I'm a restaurant on my phone, so I'll tap Scan QR code and point it
+at the screen, and as you can see, it only tells me the ID is valid, that it's a Senior Citizen ID,
+that the age is confirmed and when it expires, with no name or address, and for a PWD card it doesn't
+even show the disability. I'll log a twenty percent discount on this purchase, and since it's sent
+together with the scanned code, the server checks the ID again and ties the discount to this card, so
+even if my phone sends it twice, it's still recorded only once, and at the end of the period the shop
+files a tax relief claim built from these logged discounts. Finally, as the government admin, I'll
+approve that claim and open the ledger, where every approval, revocation and expiry is chained to the
+one before it, and when I run the integrity check it comes back intact, which would turn red if anyone
+had edited an old entry, and that completes the whole life of an ID, from applying and approving to
+scanning, discounts, claims and the audit, so I'll hand it back to [Product Owner name] to close.
+
+Cue timeline (the speech above follows these steps; pause talking while a page loads):
+  14:00 - 14:30  Invite the panel to scan the slide's QR code.
+  14:30 - 15:30  1. Citizen signs up and applies (laptop, citizen profile); show PENDING.
+  15:30 - 16:15  2. LGU staff approves (laptop, LGU profile).
+  16:15 - 16:45  3. Citizen opens the digital ID and its QR code (laptop, citizen profile).
+  16:45 - 17:45  4. Establishment scans the QR code (phone).
+  17:45 - 18:30  5. Logs a discount, then files a tax relief claim.
+  18:30 - 19:15  6. Government approves the claim and runs the ledger integrity check.
+  19:15 - 19:30  Wrap up and hand back.
+
+Fallbacks:
+  - QR pull request not merged yet: in step 3 show the card number, and in step 4 use "Type ID number"
+    instead, saying "we'll type the card number, which works the same way as scanning".
+  - Camera struggles: use "Upload a photo", or type the card number.
+  - Site slow to wake: keep explaining step 1 while it loads; it usually answers within a minute.
+  - Site down or no network: play the backup recording and give the same narration over it.
+  - Running long: skip the tax claim, and in step 6 show only the integrity check.
+
+======================================================================================================
+SLIDE 15 - Thank you                                               19:30 - 20:00  (0:30)  Product Owner
+======================================================================================================
+So, to sum up, CivicCareID PH gives seniors and persons with disabilities one ID that they register
+for only once, it's private by design because shops only ever see whether someone is eligible, and
+every change we make is tested and deployed through our CI/CD pipeline, so thank you for listening,
+and we'd be happy to answer any questions you have.
+
+======================================================================================================
+Q&A PREP (answers of 20-40 seconds; who answers in brackets)
+======================================================================================================
+Q: Why no smart contract when the plan named one?                                        [Backend]
+A: Nobody on our team knew Solidity, so our plan already had the hash chain as the fallback, and it
+   gives us tamper evidence today without gas, a wallet or a new language. We decided on December 5
+   that Option A is final, and because the ledger sits behind one interface, Option B can still be
+   added later by changing just one method.
+
+Q: What stops someone from copying a QR code or making their own?                       [Backend]
+A: A forged or edited code fails the signature check and shows up as not genuine, and a copied code
+   still points to the real card, so the moment that card is revoked or expires it stops working,
+   since every scan checks the live registry. The code also holds no personal data, so a copy
+   doesn't leak anything.
+
+Q: How do you protect privacy?                                                     [Backend/PO]
+A: A check only returns valid, expired, revoked or not genuine, plus the ID type and expiry date.
+   The disability classification is visible only to the citizen and LGU staff, not even to the
+   government admins, the database uses row-level security, the ledger only stores a fingerprint and
+   a status, and the government ID number is kept as a keyed fingerprint for duplicate checks.
+
+Q: What happens when an ID expires?                                                     [Backend]
+A: A job runs every day just after midnight Philippine time, and also whenever the server starts,
+   since the free server sleeps. It marks the ID as expired, records that in the ledger and the
+   audit log, and the citizen can then apply again to renew.
+
+Q: Why did you commit straight to main?                                       [Scrum Master/DevOps]
+A: It was a team decision to reach a working MVP quickly, and CI ran on every push and caught every
+   broken build, which the next push fixed. For everything after the MVP we use develop and pull
+   requests, and deployments only happen after all the tests pass.
+
+Q: Why no branch protection?                                                             [DevOps]
+A: For private repositories it needs a paid GitHub Team or Enterprise plan, so we recorded it as a
+   limitation. Reviews are a team rule for now, and the deploy step only runs after every test
+   passes, so a failing build can't reach staging anyway.
+
+Q: How do you know it still works after a deploy?                                        [DevOps]
+A: After each deploy, the pipeline waits until the live site reports the new commit and then runs a
+   smoke test against it, which is twenty-one checks that log in as each role and go through
+   registration, approval, a QR scan, a discount and a claim, using only synthetic data.
+
+Q: What would you do next?                                                         [Scrum Master]
+A: Release v0.2.0, then the items on our limitations slide: Option B as a public ledger, a paid
+   GitHub plan for enforced reviews, paid hosting without cold starts, frontend and load tests, and
+   making the code-quality checks blocking.

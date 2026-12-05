@@ -22,14 +22,13 @@ import ph.civiccare.domain.audit.AuditAction;
 import ph.civiccare.domain.audit.AuditTrail;
 import ph.civiccare.domain.common.ConflictException;
 import ph.civiccare.domain.common.Require;
-import ph.civiccare.domain.registration.IdCard;
-import ph.civiccare.domain.registration.IdCardRepository;
 import ph.civiccare.domain.registration.NotEligibleException;
 import ph.civiccare.domain.registration.RegistrationService;
 
 /**
- * Records discounts given to verified IDs. The ID is checked again on the server here, so a request
- * cannot claim a discount for an ID that was never verified. Prototype rule: a flat 20% of the purchase.
+ * Records discounts given to verified IDs. The ID (its scanned QR code, or its typed card number) is checked again
+ * on the server here, so a request cannot claim a discount for an ID that is not valid right now, and the discount is
+ * tied to that person's card automatically. Prototype rule: a flat 20% of the purchase.
  */
 @Service
 public class DiscountService {
@@ -40,16 +39,14 @@ public class DiscountService {
 
     private final IdVerificationService verification;
     private final DiscountTransactionRepository transactions;
-    private final IdCardRepository idCards;
     private final UserAccountRepository accounts;
     private final AuditTrail audit;
     private final Clock clock;
 
     public DiscountService(IdVerificationService verification, DiscountTransactionRepository transactions,
-                           IdCardRepository idCards, UserAccountRepository accounts, AuditTrail audit, Clock clock) {
+                           UserAccountRepository accounts, AuditTrail audit, Clock clock) {
         this.verification = verification;
         this.transactions = transactions;
-        this.idCards = idCards;
         this.accounts = accounts;
         this.audit = audit;
         this.clock = clock;
@@ -65,9 +62,10 @@ public class DiscountService {
      * is refused, because it is almost certainly a client bug.
      */
     @Transactional
-    public LoggedDiscount log(UUID establishmentId, String idempotencyKey, String cardNumber,
+    public LoggedDiscount log(UUID establishmentId, String idempotencyKey, IdReference id,
                               DiscountCategory category, BigDecimal purchaseAmount) {
         String key = checkKey(idempotencyKey);
+        Require.notNull(id, "id");
         Require.notNull(category, "category");
         Require.notNull(purchaseAmount, "purchaseAmount");
         if (purchaseAmount.signum() <= 0) {
@@ -79,12 +77,12 @@ public class DiscountService {
         BigDecimal purchase = purchaseAmount.setScale(2, RoundingMode.HALF_UP);
 
         // A repeat is answered from what was stored, even if the ID has been revoked since
-        Optional<LoggedDiscount> earlier = findEarlier(establishmentId, key, cardNumber, category, purchase);
+        Optional<LoggedDiscount> earlier = findEarlier(establishmentId, key, id, category, purchase);
         if (earlier.isPresent()) {
             return earlier.get();
         }
 
-        IdVerificationService.Lookup lookup = verification.lookup(cardNumber);
+        IdVerificationService.Lookup lookup = verification.lookup(id);
         if (lookup.result().outcome() != VerificationOutcome.VALID) {
             throw new NotEligibleException("This ID is not valid for a discount");
         }
@@ -103,20 +101,19 @@ public class DiscountService {
      * the winner's discount. Empty when no discount has that key.
      */
     @Transactional(readOnly = true)
-    public Optional<LoggedDiscount> replay(UUID establishmentId, String idempotencyKey, String cardNumber,
+    public Optional<LoggedDiscount> replay(UUID establishmentId, String idempotencyKey, IdReference id,
                                            DiscountCategory category, BigDecimal purchaseAmount) {
-        if (category == null || purchaseAmount == null) {
+        if (id == null || category == null || purchaseAmount == null) {
             return Optional.empty();
         }
-        return findEarlier(establishmentId, checkKey(idempotencyKey), cardNumber, category,
+        return findEarlier(establishmentId, checkKey(idempotencyKey), id, category,
                 purchaseAmount.setScale(2, RoundingMode.HALF_UP));
     }
 
-    private Optional<LoggedDiscount> findEarlier(UUID establishmentId, String key, String cardNumber,
+    private Optional<LoggedDiscount> findEarlier(UUID establishmentId, String key, IdReference id,
                                                  DiscountCategory category, BigDecimal purchase) {
         return transactions.findByEstablishmentIdAndIdempotencyKey(establishmentId, key).map(earlier -> {
-            UUID cardId = idCards.findByCardNumber(IdVerificationService.normalizeCardNumber(cardNumber))
-                    .map(IdCard::id).orElse(null);
+            UUID cardId = verification.cardIdOf(id).orElse(null);
             if (!earlier.sameRequestAs(cardId, category, purchase)) {
                 throw new ConflictException("This Idempotency-Key was already used for a different discount. "
                         + "Use a new key for each new discount.");

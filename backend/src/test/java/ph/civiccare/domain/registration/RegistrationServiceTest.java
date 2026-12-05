@@ -15,6 +15,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -175,5 +176,22 @@ class RegistrationServiceTest {
         service.revoke(registration.id(), UUID.randomUUID(), "Fraudulent documents");
 
         verify(ledger).anchorRevocation(registration);
+    }
+
+    @Test
+    void expireDueExpiresQueuesLedgerWriteAndAudits() {
+        Registration registration = service.submit(account.id(), request(LocalDate.of(1950, 5, 5)));
+        registration.approve(UUID.randomUUID(), NOW);
+        IdCard card = IdCard.issue(registration, "SC-2021-00000001", NOW, LocalDate.of(2026, 11, 9));
+        when(idCards.findActiveValidBefore(any(), eq(LocalDate.of(2026, 11, 10)), any()))
+                .thenReturn(List.of(card));
+
+        int expired = service.expireDue();
+
+        assertThat(expired).isEqualTo(1);
+        assertThat(registration.status()).isEqualTo(RegistrationStatus.EXPIRED);
+        verify(ledger).anchorExpiry(registration);
+        verify(audit).record(eq(AuditTrail.SYSTEM_ACTOR), eq(AuditAction.REGISTRATION_EXPIRED),
+                eq(registration.id()), any());
     }
 }

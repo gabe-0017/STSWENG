@@ -43,6 +43,13 @@ public class OutboxLedgerService implements LedgerService {
     }
 
     @Override
+    public void anchorExpiry(Registration registration) {
+        String payload = "{\"idHmac\":\"%s\"}".formatted(registration.citizen().idHmac().hex());
+        outbox.save(new ChainOutboxEntry(registration.id(), OutboxOperation.EXPIRE, payload, clock.instant()));
+        events.publishEvent(new OutboxQueued());
+    }
+
+    @Override
     public Optional<LedgerSyncStatus> syncStatus(UUID registrationId) {
         return outbox.findFirstByRegistrationIdOrderByCreatedAtDesc(registrationId).map(ChainOutboxEntry::status);
     }
